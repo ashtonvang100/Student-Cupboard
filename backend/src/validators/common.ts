@@ -39,6 +39,12 @@ export function id(value: string): number {
   return integer(Number(value), "id", 1);
 }
 export type Pagination = { page: number; limit: number; offset: number };
+export function queryValue(c: Context, name: string) {
+  const values = c.req.queries(name);
+  if (values && values.length !== 1) invalid(`${name} must be provided once`);
+  return values?.[0];
+}
+
 export function pagination(
   c: Context,
   filters: readonly string[] = [],

@@ -19,10 +19,12 @@ import { ApiError, errorHandler } from "./middleware/error-handler.js";
 import { categoryRoutes } from "./routes/categories.js";
 import { productRoutes } from "./routes/products.js";
 import { inventoryRoutes } from "./routes/inventory.js";
+import { areaRoutes } from "./routes/areas.js";
 import { observationRoutes, submitObservation } from "./routes/observations.js";
 import { CategoriesService } from "./services/categories.service.js";
 import { ProductsService } from "./services/products.service.js";
 import { InventoryService } from "./services/inventory.service.js";
+import { AreasService } from "./services/areas.service.js";
 import { ObservationsService } from "./services/observations.service.js";
 
 export function createApp(
@@ -88,6 +90,7 @@ export function createApp(
       submitObservation(observations, "simulator"),
     );
   }
+  app.route("/api/inventory/areas", areaRoutes(new AreasService(db)));
   app.route("/api/inventory", inventoryRoutes(new InventoryService(db)));
   return app;
 }
