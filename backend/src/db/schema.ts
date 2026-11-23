@@ -1,4 +1,5 @@
 import type { Analysis, ScanItem } from "../validators/scans.js";
+import type { ScannerResult } from "../validators/observations.js";
 import { sql } from "drizzle-orm";
 import {
   pgTable,
@@ -15,6 +16,7 @@ import {
   primaryKey,
   date,
   foreignKey,
+  doublePrecision,
 } from "drizzle-orm/pg-core";
 
 export type Nutrition = {
@@ -252,5 +254,91 @@ export const inventorySessionAreas = pgTable(
       foreignColumns: [inventoryAreas.id],
     }).onDelete("restrict"),
     index("inventory_session_areas_area_session_idx").on(t.areaId, t.sessionId),
+  ],
+);
+
+export const inventoryObservations = pgTable(
+  "inventory_observations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    actorId: varchar("actor_id", { length: 200 }).notNull(),
+    idempotencyKey: uuid("idempotency_key").notNull(),
+    source: varchar("source", { length: 10 })
+      .$type<"camera" | "simulator">()
+      .notNull(),
+    observedAt: timestamp("observed_at", { withTimezone: true }).notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    areaId: uuid("area_id").references(() => inventoryAreas.id, {
+      onDelete: "restrict",
+    }),
+    sessionId: uuid("session_id"),
+    candidateProductId: integer("candidate_product_id"),
+    productId: integer("product_id").references(() => products.id, {
+      onDelete: "restrict",
+    }),
+    matchStatus: varchar("match_status", { length: 16 })
+      .$type<"matched" | "uncertain" | "unidentified" | "unmatched">()
+      .notNull(),
+    identityConfidence: doublePrecision("identity_confidence"),
+    scannerResult: jsonb("scanner_result").$type<ScannerResult>().notNull(),
+  },
+  (t) => [
+    uniqueIndex("inventory_observations_actor_key_unique").on(
+      t.actorId,
+      t.idempotencyKey,
+    ),
+    foreignKey({
+      name: "inventory_observations_session_area_fk",
+      columns: [t.sessionId, t.areaId],
+      foreignColumns: [
+        inventorySessionAreas.sessionId,
+        inventorySessionAreas.areaId,
+      ],
+    }).onDelete("restrict"),
+    check(
+      "inventory_observations_source_valid",
+      sql`${t.source} IN ('camera', 'simulator')`,
+    ),
+    check(
+      "inventory_observations_session_requires_area",
+      sql`${t.sessionId} IS NULL OR ${t.areaId} IS NOT NULL`,
+    ),
+    check(
+      "inventory_observations_candidate_valid",
+      sql`${t.candidateProductId} > 0`,
+    ),
+    check(
+      "inventory_observations_confidence_valid",
+      sql`${t.identityConfidence} BETWEEN 0 AND 1`,
+    ),
+    check(
+      "inventory_observations_match_valid",
+      sql`(${t.matchStatus} = 'matched' AND ${t.productId} IS NOT NULL
+           AND ${t.candidateProductId} IS NOT NULL AND ${t.productId} = ${t.candidateProductId})
+          OR (${t.matchStatus} = 'unidentified' AND ${t.productId} IS NULL AND ${t.candidateProductId} IS NULL)
+          OR (${t.matchStatus} IN ('uncertain', 'unmatched') AND ${t.productId} IS NULL AND ${t.candidateProductId} IS NOT NULL)`,
+    ),
+    check(
+      "inventory_observations_result_object",
+      sql`jsonb_typeof(${t.scannerResult}) = 'object'`,
+    ),
+    index("inventory_observations_time_idx").on(t.observedAt, t.id),
+    index("inventory_observations_area_time_idx").on(
+      t.areaId,
+      t.observedAt,
+      t.id,
+    ),
+    index("inventory_observations_session_time_idx").on(
+      t.sessionId,
+      t.observedAt,
+      t.id,
+    ),
+    index("inventory_observations_product_time_idx").on(
+      t.productId,
+      t.observedAt,
+      t.id,
+    ),
   ],
 );

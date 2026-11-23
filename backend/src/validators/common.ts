@@ -39,8 +39,11 @@ export function id(value: string): number {
   return integer(Number(value), "id", 1);
 }
 export type Pagination = { page: number; limit: number; offset: number };
-export function pagination(c: Context): Pagination {
-  keys(c.req.query(), ["page", "limit"]);
+export function pagination(
+  c: Context,
+  filters: readonly string[] = [],
+): Pagination {
+  keys(c.req.query(), ["page", "limit", ...filters]);
   for (const key of ["page", "limit"]) {
     const values = c.req.queries(key);
     if (values && (values.length !== 1 || !/^[1-9]\d*$/.test(values[0]!)))

@@ -19,9 +19,11 @@ import { ApiError, errorHandler } from "./middleware/error-handler.js";
 import { categoryRoutes } from "./routes/categories.js";
 import { productRoutes } from "./routes/products.js";
 import { inventoryRoutes } from "./routes/inventory.js";
+import { observationRoutes, submitObservation } from "./routes/observations.js";
 import { CategoriesService } from "./services/categories.service.js";
 import { ProductsService } from "./services/products.service.js";
 import { InventoryService } from "./services/inventory.service.js";
+import { ObservationsService } from "./services/observations.service.js";
 
 export function createApp(
   db: Database,
@@ -75,6 +77,17 @@ export function createApp(
       new ScansService(db, options.vision ?? new OpenAIVisionService()),
     ),
   );
+  const observations = new ObservationsService(db);
+  app.route("/api/inventory/observations", observationRoutes(observations));
+  if (
+    process.env.NODE_ENV === "development" &&
+    process.env.ENABLE_SCAN_SIMULATOR === "true"
+  ) {
+    app.post(
+      "/api/dev/inventory/observations",
+      submitObservation(observations, "simulator"),
+    );
+  }
   app.route("/api/inventory", inventoryRoutes(new InventoryService(db)));
   return app;
 }

@@ -4,6 +4,8 @@ TypeScript / Node.js / Hono API with PostgreSQL and Drizzle ORM. The existing np
 
 AI inventory scanning is available with staff review before stock changes. Start with [the scanning setup and API guide](docs/INVENTORY_SCANNING.md) for configuration, uploads, approval examples, nutrition provenance, and area reconciliation.
 
+For structured camera observations and local development without a camera, see [the scanner observations API and simulator guide](docs/SCAN_OBSERVATIONS.md).
+
 ## Local setup
 
 Requires Node.js 22 or newer, npm, and access to the **existing local** PostgreSQL database `student_cupboard`.

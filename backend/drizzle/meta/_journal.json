@@ -29,6 +29,13 @@
       "when": 1795034358337,
       "tag": "0003_inventory_area_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795459855955,
+      "tag": "0004_inventory_observations",
+      "breakpoints": true
     }
   ]
 }
