@@ -2,6 +2,8 @@
 
 All resource endpoints below now require `Authorization: Bearer <staff-token>`; `/api/health` remains public. Configure per-person tokens in `STAFF_API_TOKENS`. Missing/invalid credentials return 401; non-staff credentials return 403. See [AI scanning API and examples](INVENTORY_SCANNING.md) for scans, area reconciliation, nutrition provenance, and upload limits. The resource contract below preserves existing fields; inventory detail now also includes `areas`, product detail includes `aiNutrition`, and history includes actor/scan IDs and previous/new quantities.
 
+For structured camera submissions and history, see [Scanner observations API](SCAN_OBSERVATIONS.md). For canonical area management and session manifests, see [Inventory lifecycle API](INVENTORY_LIFECYCLE.md).
+
 # Student Cupboard REST API
 
 Local base URL: `http://127.0.0.1:3000/api`. Bodies and responses use JSON. Send `Content-Type: application/json` for POST/PATCH. Maximum JSON request body size: 64 KiB. Scan uploads use multipart form data and separate limits described in the scanning guide.

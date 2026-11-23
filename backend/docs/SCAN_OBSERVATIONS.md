@@ -2,6 +2,8 @@
 
 An observation is one scanner result captured at a point in time. Each submission appends one historical record. Submitting observations has no effect on stock quantities, inventory transactions, approved area counts, or catalog data. The existing multipart photo review workflow lives at `/api/inventory/scans`. This contract accepts structured results from a camera scanner.
 
+**Validation status.** The backend contract was exercised through HTTP against local PostgreSQL using [synthetic scanner fixtures](../tests/scanner-contract-fixtures.ts). Real camera output was unavailable. The keys inside `scannerResult` in the examples illustrate evidence an adapter can supply. The camera team should verify its actual output and mapping before rollout.
+
 ## Submit an observation
 
 `POST /api/inventory/observations` requires a staff bearer token, an `Idempotency-Key` header containing a UUID, and `Content-Type: application/json`. The request limit is 64 KiB. Generate one UUID per observation and keep it with the request until the server confirms receipt. Submit multiple detections as separate observations with their own keys.
@@ -71,6 +73,19 @@ An initial success returns HTTP **201** with the observation and a `Location` he
 
 The threshold follows the existing scan review threshold. A scanner confidence score represents scanner output. The backend checks candidate existence and keeps the original result so later workflows can assess the evidence. The backend does not resolve raw barcodes or labels in this submission path.
 
+### Representative payloads
+
+The fixture suite checks catalog candidates with string barcodes that have leading zeroes, candidates with label text and package size, barcode and label evidence without a candidate, low confidence, and obstructed labels. It also tests incomplete and malformed requests. A raw barcode without a candidate can be sent like this.
+
+```json
+{
+  "observedAt": "2026-11-23T17:15:30.123Z",
+  "scannerResult": { "barcode": "0012345678905" }
+}
+```
+
+If one capture contains multiple detections, submit one request per detection, each with its own key and payload. Shared capture time and area/session are allowed. The fixtures verify that repeated evidence with new keys is retained and that replaying the original key returns the first observation unchanged.
+
 ### Errors and retries
 
 Errors use the existing `{"error":{"code":"...","message":"..."}}` envelope. Validate input locally for feedback and use the response code to handle server-side failures.
@@ -112,6 +127,14 @@ curl -i http://127.0.0.1:3000/api/dev/inventory/observations \
   --data '{"observedAt":"2026-11-23T17:15:30Z","scannerResult":{"label":"Partially visible can"},"identityConfidence":0.3}'
 ```
 
-Run the same curl command again without generating a new key to see HTTP 200. Change the label and reuse the accepted key to see HTTP 409. Use a new key and submit an out-of-range score such as `1.2` to see HTTP 400. For session tests, use an existing Phase 1 area and session owned by the token's staff ID. Phase 1 provides a session creation service and persistence fixtures. An area/session management API is future work.
+Run the same curl command again without generating a new key to see HTTP 200. Change the label and reuse the accepted key to see HTTP 409. Use a new key and submit an out-of-range score such as `1.2` to see HTTP 400. For session tests, create or select an area and open a session under the same staff ID. [Inventory lifecycle API](INVENTORY_LIFECYCLE.md)
 
 Both POST routes call the same observation service with the same validation, authorization, retry behavior, response shape, and PostgreSQL persistence. The simulator records `source: "simulator"`. The simulator route is registered only when `NODE_ENV=development` and `ENABLE_SCAN_SIMULATOR=true`. Production deployments use `NODE_ENV=production`.
+
+## Frontend integration
+
+1. Select an active area and open an individual or full session if the capture is grouped. Keep the returned session ID and manifest for resume and validation.
+2. Map real scanner output into the observation envelope. Preserve barcode strings and the structured result. Supply a candidate ID and numeric confidence when the scanner or its adapter actually has those values. Send the capture time with a timezone.
+3. Keep the key and payload for each detection until a 201 or 200 response. Display recoverable submission errors and preserve unsaved detections if a session closes. Use the documented error code for branching.
+4. Wait for pending submissions before closing a session. Use `isOwner` and `closedAt` in the lifecycle UI. Use the history API to display saved evidence and label unresolved matches distinctly.
+5. Confirm the mapping and retry behavior using representative real captures when the camera is available. Test partial labels, missing scores, repeated frames and multiple detections. Review ambiguity and coverage with [Phase 3 observation analysis](OBSERVATION_ANALYSIS.md).

@@ -6,6 +6,8 @@ AI inventory scanning is available with staff review before stock changes. Start
 
 For structured camera observations and local development without a camera, see [the scanner observations API and simulator guide](docs/SCAN_OBSERVATIONS.md).
 
+For area registration, session lifecycle, and ownership, see [the inventory lifecycle API](docs/INVENTORY_LIFECYCLE.md). The evidence evaluation and future review recommendations are in [Phase 3 observation analysis](docs/OBSERVATION_ANALYSIS.md).
+
 ## Local setup
 
 Requires Node.js 22 or newer, npm, and access to the **existing local** PostgreSQL database `student_cupboard`.
