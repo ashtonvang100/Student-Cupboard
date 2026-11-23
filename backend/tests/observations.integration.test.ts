@@ -19,6 +19,7 @@ import {
   products,
 } from "../src/db/schema.js";
 import { createInventoryScanSession } from "../src/services/scan-session-persistence.js";
+import { scannerContractFixtures } from "./scanner-contract-fixtures.js";
 
 const url = process.env.TEST_DATABASE_URL;
 if (process.env.REQUIRE_TEST_DATABASE === "1" && !url)
@@ -177,7 +178,15 @@ describe("inventory observation history", { skip: !url }, () => {
           );
         await tx
           .delete(inventorySessionAreas)
-          .where(inArray(inventorySessionAreas.areaId, areaIds));
+          .where(
+            inArray(
+              inventorySessionAreas.sessionId,
+              tx
+                .select({ id: inventoryScanSessions.id })
+                .from(inventoryScanSessions)
+                .where(eq(inventoryScanSessions.actorId, actorId)),
+            ),
+          );
         await tx
           .delete(inventoryScanSessions)
           .where(eq(inventoryScanSessions.actorId, actorId));
@@ -315,6 +324,112 @@ describe("inventory observation history", { skip: !url }, () => {
       assert.equal(result.json.data.identityConfidence, confidence ?? null);
       assert.equal(result.json.data.matchStatus, status);
       assert.deepEqual(result.json.data.scannerResult, evidence);
+    }
+  });
+
+  test("validates representative scanner evidence and preserves repeat sightings across areas", async () => {
+    const { session } = await createInventoryScanSession(db, {
+      mode: "full",
+      actorId,
+      idempotencyKey: randomUUID(),
+    });
+    const { valid } = scannerContractFixtures(productId);
+    const originalRows: { id: string; productId: number | null }[] = [];
+    for (const fixture of valid) {
+      const area = fixture.matchStatus === "uncertain" ? otherAreaId : areaId;
+      const input = { ...fixture.input, areaId: area, sessionId: session.id };
+      const key = randomUUID();
+      const response = await submit(input, key);
+      assert.equal(response.status, 201, fixture.name);
+      const row = response.json.data;
+      assert.equal(
+        row.observedAt,
+        new Date(input.observedAt).toISOString(),
+        fixture.name,
+      );
+      assert.equal(row.source, "camera");
+      assert.equal(row.areaId, area);
+      assert.equal(row.sessionId, session.id);
+      assert.equal(row.matchStatus, fixture.matchStatus);
+      assert.equal(row.identityConfidence, input.identityConfidence ?? null);
+      assert.equal(row.candidateProductId, input.candidateProductId ?? null);
+      assert.equal(
+        row.productId,
+        fixture.matchStatus === "matched" ? productId : null,
+      );
+      assert.deepEqual(row.scannerResult, input.scannerResult);
+      const replay = await submit(input, key);
+      assert.equal(replay.status, 200);
+      assert.deepEqual(replay.json, response.json);
+      originalRows.push(row);
+    }
+
+    const firstInput = { ...valid[0]!.input, areaId, sessionId: session.id };
+    const sameEvidenceWithNewKey = await submit(firstInput);
+    assert.equal(sameEvidenceWithNewKey.status, 201);
+    assert.notEqual(sameEvidenceWithNewKey.json.data.id, originalRows[0]!.id);
+
+    const otherAreaMatch = await submit({
+      ...firstInput,
+      areaId: otherAreaId,
+      observedAt: "2026-11-23T17:15:33Z",
+    });
+    assert.equal(otherAreaMatch.status, 201);
+    assert.equal(otherAreaMatch.json.data.productId, productId);
+    const sessionHistory = await (
+      await lookup(`${path}?sessionId=${session.id}`)
+    ).json();
+    const expected = [
+      ...originalRows,
+      sameEvidenceWithNewKey.json.data,
+      otherAreaMatch.json.data,
+    ];
+    assert.deepEqual(
+      new Map(sessionHistory.data.map((row: { id: string }) => [row.id, row])),
+      new Map(expected.map((row) => [row.id, row])),
+    );
+    const productHistory = await (
+      await lookup(`${path}?sessionId=${session.id}&productId=${productId}`)
+    ).json();
+    assert.equal(productHistory.data[0].id, otherAreaMatch.json.data.id);
+    assert.deepEqual(
+      productHistory.data.map((row: { id: string }) => row.id).sort(),
+      expected
+        .filter((row) => row.productId === productId)
+        .map((row) => row.id)
+        .sort(),
+    );
+  });
+
+  test("returns public validation errors for incomplete scanner fixtures and invalid transport", async () => {
+    const { invalid } = scannerContractFixtures(productId);
+    for (const { name, input } of invalid) {
+      const response = await submit(input);
+      assert.equal(response.status, 400, name);
+      assert.equal(response.json.error.code, "VALIDATION_ERROR");
+      assert.equal(typeof response.json.error.message, "string");
+    }
+    for (const [contentType, body, status, code] of [
+      ["application/json", "{", 400, "VALIDATION_ERROR"],
+      ["text/plain", "scan", 415, "UNSUPPORTED_MEDIA_TYPE"],
+      [
+        "application/json",
+        JSON.stringify({ scannerResult: { text: "x".repeat(65536) } }),
+        413,
+        "BODY_TOO_LARGE",
+      ],
+    ] as const) {
+      const response = await app.request(path, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${staff.token}`,
+          "Content-Type": contentType,
+          "Idempotency-Key": randomUUID(),
+        },
+        body,
+      });
+      assert.equal(response.status, status);
+      assert.equal((await response.json()).error.code, code);
     }
   });
 
