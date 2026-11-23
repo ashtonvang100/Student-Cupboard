@@ -6,7 +6,12 @@ import { inArray } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { createApp } from "../src/app.js";
 import { createDatabase } from "../src/db/index.js";
-import { inventoryAreas } from "../src/db/schema.js";
+import {
+  inventoryAreas,
+  inventoryObservations,
+  inventoryScanSessions,
+  inventorySessionAreas,
+} from "../src/db/schema.js";
 
 const url = process.env.TEST_DATABASE_URL;
 if (process.env.REQUIRE_TEST_DATABASE === "1" && !url)
@@ -31,13 +36,20 @@ describe("inventory lifecycle API", { skip: !url }, () => {
   });
   const marker = `lifecycle-${randomUUID()}`;
   const staff = { id: marker, role: "staff" as const, token: randomUUID() };
+  const coworker = {
+    id: `${marker}-staff`,
+    role: "staff" as const,
+    token: randomUUID(),
+  };
   const viewer = {
     id: `${marker}-viewer`,
     role: "viewer" as const,
     token: randomUUID(),
   };
-  const app = createApp(db, { staff: [staff, viewer] });
+  const app = createApp(db, { staff: [staff, coworker, viewer] });
   const areaPath = "/api/inventory/areas";
+  const sessionPath = "/api/inventory/scan-sessions";
+  const observationPath = "/api/inventory/observations";
   const areaIds: string[] = [];
 
   async function request(
@@ -94,10 +106,29 @@ describe("inventory lifecycle API", { skip: !url }, () => {
   });
   after(async () => {
     try {
-      if (areaIds.length)
-        await db
-          .delete(inventoryAreas)
-          .where(inArray(inventoryAreas.id, areaIds));
+      await db.transaction(async (tx) => {
+        const actors = [staff.id, coworker.id];
+        const sessions = await tx
+          .select({ id: inventoryScanSessions.id })
+          .from(inventoryScanSessions)
+          .where(inArray(inventoryScanSessions.actorId, actors));
+        await tx
+          .delete(inventoryObservations)
+          .where(inArray(inventoryObservations.actorId, actors));
+        if (sessions.length) {
+          const sessionIds = sessions.map(({ id }) => id);
+          await tx
+            .delete(inventorySessionAreas)
+            .where(inArray(inventorySessionAreas.sessionId, sessionIds));
+          await tx
+            .delete(inventoryScanSessions)
+            .where(inArray(inventoryScanSessions.id, sessionIds));
+        }
+        if (areaIds.length)
+          await tx
+            .delete(inventoryAreas)
+            .where(inArray(inventoryAreas.id, areaIds));
+      });
     } finally {
       await pool.end();
     }
@@ -221,5 +252,281 @@ describe("inventory lifecycle API", { skip: !url }, () => {
       );
     }
     assert.deepEqual((await request(`${areaPath}/${area.id}`)).body.data, area);
+  });
+
+  test("creates individual and full sessions and preserves the original manifest on replay", async () => {
+    const chosen = await createArea("Selected area");
+    const retired = await createArea("Retired prior to session");
+    await request(`${areaPath}/${retired.id}`, {
+      method: "PATCH",
+      input: { archived: true },
+    });
+    const input = { mode: "individual", areaIds: [chosen.id] };
+    const key = randomUUID();
+    const individual = await request(sessionPath, {
+      method: "POST",
+      input,
+      key,
+    });
+    assert.equal(individual.status, 201);
+    assert.equal(
+      individual.location,
+      `${sessionPath}/${individual.body.data.id}`,
+    );
+    assert.deepEqual(individual.body.data.areaIds, [chosen.id]);
+    assert.equal(individual.body.data.isOwner, true);
+    assert.equal(individual.body.data.closedAt, null);
+    assert.equal(individual.body.data.actorId, staff.id);
+    const same = await request(sessionPath, { method: "POST", input, key });
+    assert.equal(same.status, 200);
+    assert.equal(same.location, individual.location);
+    assert.deepEqual(same.body, individual.body);
+
+    const fullKey = randomUUID();
+    const full = await request(sessionPath, {
+      method: "POST",
+      input: { mode: "full" },
+      key: fullKey,
+    });
+    assert.equal(full.status, 201);
+    assert.ok(full.body.data.areaIds.includes(chosen.id));
+    assert.ok(!full.body.data.areaIds.includes(retired.id));
+    const newer = await createArea("Registered after session opened");
+    const archived = await request(`${areaPath}/${chosen.id}`, {
+      method: "PATCH",
+      input: { name: `${marker} New shelf name`, archived: true },
+    });
+    assert.equal(archived.status, 200);
+    assert.deepEqual((await request(full.location!)).body, full.body);
+    assert.deepEqual(
+      (
+        await request(sessionPath, {
+          method: "POST",
+          input: { mode: "full" },
+          key: fullKey,
+        })
+      ).body,
+      full.body,
+    );
+    assert.deepEqual(
+      (await request(sessionPath, { method: "POST", input, key })).body,
+      individual.body,
+    );
+    const next = await request(sessionPath, {
+      method: "POST",
+      input: { mode: "full" },
+      key: randomUUID(),
+    });
+    assert.equal(next.status, 201);
+    assert.ok(next.body.data.areaIds.includes(newer.id));
+    assert.ok(!next.body.data.areaIds.includes(chosen.id));
+
+    const conflict = await request(sessionPath, {
+      method: "POST",
+      input: { mode: "full" },
+      key,
+    });
+    assert.equal(conflict.status, 409);
+    assert.equal(conflict.body.error.code, "IDEMPOTENCY_CONFLICT");
+  });
+
+  test("lists open and closed sessions, restricts closure to the creator, and closes idempotently", async () => {
+    const area = await createArea("Owning session area");
+    const input = { mode: "individual", areaIds: [area.id] };
+    const key = randomUUID();
+    const opened = await request(sessionPath, { method: "POST", input, key });
+    assert.equal(opened.status, 201);
+    const location = opened.location!;
+    const closePath = `${location}/close`;
+    const read = await request(location, { token: coworker.token });
+    assert.equal(read.status, 200);
+    assert.deepEqual(read.body.data, { ...opened.body.data, isOwner: false });
+    for (const [path, method, maybeInput] of [
+      [sessionPath, "GET", undefined],
+      [location, "GET", undefined],
+      [sessionPath, "POST", input],
+      [closePath, "POST", undefined],
+    ] as const) {
+      const options = { method, input: maybeInput, key: randomUUID() };
+      assert.equal(
+        (await request(path, { ...options, token: null })).status,
+        401,
+      );
+      assert.equal(
+        (await request(path, { ...options, token: viewer.token })).status,
+        403,
+      );
+    }
+    assert.equal(
+      (await request(closePath, { method: "POST", token: coworker.token }))
+        .status,
+      403,
+    );
+    const open = await request(`${sessionPath}?status=open&limit=100`, {
+      token: coworker.token,
+    });
+    assert.ok(
+      open.body.data.some(
+        (row: { id: string; isOwner: boolean }) =>
+          row.id === opened.body.data.id && !row.isOwner,
+      ),
+    );
+    const closed = await Promise.all([
+      request(closePath, { method: "POST" }),
+      request(closePath, { method: "POST" }),
+    ]);
+    for (const result of closed) {
+      assert.equal(result.status, 200);
+      assert.ok(
+        Date.parse(result.body.data.closedAt) >=
+          Date.parse(opened.body.data.createdAt),
+      );
+      assert.deepEqual(result.body.data.areaIds, [area.id]);
+      assert.deepEqual(result.body, closed[0]!.body);
+    }
+    const reloaded = await request(sessionPath, { method: "POST", input, key });
+    assert.equal(reloaded.status, 200);
+    assert.deepEqual(reloaded.body, closed[0]!.body);
+    const historical = await request(`${sessionPath}?status=closed&limit=100`);
+    assert.ok(
+      historical.body.data.some(
+        (row: { id: string }) => row.id === opened.body.data.id,
+      ),
+    );
+    const remainingOpen = await request(`${sessionPath}?status=open&limit=100`);
+    assert.ok(
+      remainingOpen.body.data.every(
+        (row: { id: string }) => row.id !== opened.body.data.id,
+      ),
+    );
+  });
+
+  test("validates session endpoints and leaves the key reusable after a failed creation", async () => {
+    const area = await createArea("Valid session area");
+    for (const input of [
+      {},
+      { mode: "invalid" },
+      { mode: "full", areaIds: [] },
+      { mode: "individual", areaIds: [] },
+      { mode: "individual", areaIds: [area.id, area.id] },
+      { mode: "individual", areaIds: ["invalid"] },
+      { mode: "individual", areaIds: [area.id], actorId: coworker.id },
+    ]) {
+      const result = await request(sessionPath, {
+        method: "POST",
+        key: randomUUID(),
+        input,
+      });
+      assert.equal(result.status, 400, JSON.stringify(input));
+      assert.equal(result.body.error.code, "VALIDATION_ERROR");
+    }
+    assert.equal(
+      (await request(sessionPath, { method: "POST", input: { mode: "full" } }))
+        .status,
+      400,
+    );
+    for (const query of [
+      "status=invalid",
+      "status=open&status=closed",
+      "other=1",
+      "page=0",
+    ])
+      assert.equal((await request(`${sessionPath}?${query}`)).status, 400);
+    const key = randomUUID();
+    const unknownArea = await request(sessionPath, {
+      method: "POST",
+      key,
+      input: { mode: "individual", areaIds: [randomUUID()] },
+    });
+    assert.equal(unknownArea.status, 404);
+    assert.equal(unknownArea.body.error.code, "AREA_NOT_FOUND");
+    const input = { mode: "individual", areaIds: [area.id] };
+    await request(`${areaPath}/${area.id}`, {
+      method: "PATCH",
+      input: { archived: true },
+    });
+    const archived = await request(sessionPath, { method: "POST", key, input });
+    assert.equal(archived.status, 409);
+    assert.equal(archived.body.error.code, "AREA_ARCHIVED");
+    await request(`${areaPath}/${area.id}`, {
+      method: "PATCH",
+      input: { archived: false },
+    });
+    const created = await request(sessionPath, { method: "POST", key, input });
+    assert.equal(created.status, 201);
+    assert.equal(
+      (
+        await request(`${created.location}/close`, {
+          method: "POST",
+          input: {},
+        })
+      ).status,
+      400,
+    );
+    assert.equal((await request(`${sessionPath}/invalid`)).status, 400);
+    const missing = `${sessionPath}/${randomUUID()}`;
+    for (const response of [
+      await request(missing),
+      await request(`${missing}/close`, { method: "POST" }),
+    ]) {
+      assert.equal(response.status, 404);
+      assert.equal(response.body.error.code, "SESSION_NOT_FOUND");
+    }
+  });
+
+  test("keeps archived area associations and observation history after API closure", async () => {
+    const area = await createArea("Archive while capturing");
+    const session = await request(sessionPath, {
+      method: "POST",
+      key: randomUUID(),
+      input: { mode: "individual", areaIds: [area.id] },
+    });
+    assert.equal(session.status, 201);
+    const input = {
+      observedAt: "2026-11-23T17:15:30Z",
+      areaId: area.id,
+      scannerResult: { barcode: "00123" },
+    };
+    const archived = await request(`${areaPath}/${area.id}`, {
+      method: "PATCH",
+      input: { archived: true },
+    });
+    assert.equal(archived.status, 200);
+    const standalone = await request(observationPath, {
+      method: "POST",
+      key: randomUUID(),
+      input,
+    });
+    assert.equal(standalone.status, 409);
+    assert.equal(standalone.body.error.code, "AREA_ARCHIVED");
+    const grouped = { ...input, sessionId: session.body.data.id };
+    const options = { method: "POST", key: randomUUID(), input: grouped };
+    assert.equal(
+      (await request(observationPath, { ...options, token: coworker.token }))
+        .status,
+      403,
+    );
+    const captured = await request(observationPath, options);
+    assert.equal(captured.status, 201);
+    const closed = await request(`${session.location}/close`, {
+      method: "POST",
+    });
+    assert.equal(closed.status, 200);
+    assert.deepEqual(closed.body.data.areaIds, [area.id]);
+    const afterClose = await request(observationPath, {
+      ...options,
+      key: randomUUID(),
+    });
+    assert.equal(afterClose.status, 409);
+    assert.equal(afterClose.body.error.code, "SESSION_CLOSED");
+    const replay = await request(observationPath, options);
+    assert.equal(replay.status, 200);
+    assert.deepEqual(replay.body, captured.body);
+    const history = await request(
+      `${observationPath}?sessionId=${grouped.sessionId}&areaId=${area.id}`,
+      { token: coworker.token },
+    );
+    assert.equal(history.status, 200);
+    assert.deepEqual(history.body.data, [captured.body.data]);
   });
 });
