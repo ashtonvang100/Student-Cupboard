@@ -28,6 +28,10 @@ pnpm dev
 
 Setup creates a new isolated cluster only inside this project's `.local/postgres` directory. It never resets an existing database. Credentials are randomly generated and saved in ignored, private local files. PostgreSQL 17 was installed with Homebrew on this Mac; `PG_BIN` can point to another PostgreSQL installation before initial setup.
 
+## Test on a phone over cellular
+
+Use [the ngrok phone-testing guide](docs/PHONE_TESTING.md) to run an HTTPS preview of the frontend and reach the local backend through `/api` from your phone. The guide uses npm and covers camera testing, phone sign-in, and troubleshooting.
+
 ## AI scanning
 
 Set `OPENAI_API_KEY` in `backend/.env` to enable real photo analysis, then restart the app. Do not put it in the frontend. Without this key, catalog browsing and authentication work, while real scans report that the AI service is not configured. The backend has no chatbot endpoint, so live AI chat remains unavailable.
