@@ -17,7 +17,6 @@ export type RequestOptions = {
   signal?: AbortSignal;
   timeout?: number;
   idempotencyKey?: string;
-  baseUrl?: string;
 };
 export async function request(
   path: string,
@@ -25,32 +24,38 @@ export async function request(
   signal?: AbortSignal,
   options: RequestOptions = {},
 ): Promise<any> {
-  if (!(options.baseUrl ?? config.apiBaseUrl))
-    throw new Error("The backend is not connected yet.");
-  return apiRequest(options.baseUrl ?? config.apiBaseUrl, path, token, {
+  if (!config.apiBaseUrl) throw new Error("The backend is not connected yet.");
+  return apiRequest(config.apiBaseUrl, path, token, {
     ...options,
     signal,
   });
+}
+export async function checkBackendHealth(): Promise<void> {
+  try {
+    const { data } = await request("/health");
+    if (data?.status !== "ok" || data.database !== "connected")
+      throw new Error(
+        "The backend did not report a healthy database connection.",
+      );
+  } catch (error) {
+    const message = error instanceof Error ? ` ${error.message}` : "";
+    throw new Error(`Backend health check failed.${message}`);
+  }
 }
 export async function allPages(
   path: string,
   token: string,
   signal?: AbortSignal,
-  baseUrl = config.apiBaseUrl,
 ): Promise<any[]> {
-  return collectPages(
-    (route: string) => request(route, token, signal, { baseUrl }),
-    path,
-  );
+  return collectPages((route: string) => request(route, token, signal), path);
 }
 export async function getCatalog(
   token = "",
   signal?: AbortSignal,
-  baseUrl = config.apiBaseUrl,
 ): Promise<Product[]> {
   const [products, categories, inventory] = await Promise.all(
     ["/products", "/categories", "/inventory"].map((path) =>
-      allPages(path, token, signal, baseUrl),
+      allPages(path, token, signal),
     ),
   );
   return joinCatalog(products, categories, inventory);

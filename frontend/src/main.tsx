@@ -31,8 +31,7 @@ import {
   Product,
 } from "./data";
 import { availability, validateImages, canApprove } from "./domain.mjs";
-import { config, isDemo as initialDemo, getCatalog, request } from "./api";
-import { Connection } from "./Connection";
+import { checkBackendHealth, config, getCatalog, isDemo } from "./api";
 import { LiveScan } from "./LiveScan";
 type Page = "home" | "browse" | "chat" | "updates" | "profile" | "scan";
 type ScanItem = {
@@ -68,7 +67,6 @@ const imageFallback = (e: React.SyntheticEvent<HTMLImageElement>) => {
   e.currentTarget.src = "/food-placeholder.svg";
 };
 function App() {
-  const [isDemo, setIsDemo] = useState(initialDemo);
   const refreshCatalog = async () => {
     setLoading(true);
     setError("");
@@ -81,20 +79,6 @@ function App() {
       setLoading(false);
     }
   };
-  const connected = (nextToken: string, rows: Product[]) => {
-    setToken(nextToken);
-    setProducts(rows);
-    setIsDemo(false);
-    setEntered(true);
-    setPage("home");
-    setError("");
-    setMessages([
-      {
-        role: "assistant",
-        text: "The backend is connected for inventory and scanning. This repository does not include a chat service.",
-      },
-    ]);
-  };
   const [entered, setEntered] = useState(isDemo);
   const [page, setPage] = useState<Page>("home");
   const [products, setProducts] = useState<Product[]>(
@@ -103,6 +87,8 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [token, setToken] = useState("");
+  const [signingIn, setSigningIn] = useState(false);
+  const [signInError, setSignInError] = useState("");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
   const [filter, setFilter] = useState("all");
@@ -148,19 +134,40 @@ function App() {
   useEffect(() => {
     chatEnd.current?.scrollIntoView({ block: "nearest" });
   }, [messages, page]);
-  useEffect(() => {
-    if (isDemo || !entered) return;
-    const controller = new AbortController();
-    setLoading(true);
-    setError("");
-    getCatalog(token, controller.signal)
-      .then(setProducts)
-      .catch((e) => {
-        if (e.name !== "AbortError") setError(e.message);
-      })
-      .finally(() => setLoading(false));
-    return () => controller.abort();
-  }, [entered, token, isDemo]);
+  const signIn = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isDemo) {
+      setEntered(true);
+      return;
+    }
+    if (signingIn) return;
+
+    const staffToken = token.trim();
+    setSignInError("");
+    if (!staffToken) {
+      setSignInError("Enter your staff access token.");
+      return;
+    }
+
+    setSigningIn(true);
+    try {
+      await checkBackendHealth();
+      const catalog = await getCatalog(staffToken);
+      setToken(staffToken);
+      setProducts(catalog);
+      setError("");
+      setEntered(true);
+    } catch (error) {
+      if (error instanceof Error && "status" in error && error.status === 401) {
+        setSignInError("Staff access token is invalid or has expired.");
+      } else {
+        const message = error instanceof Error ? ` ${error.message}` : "";
+        setSignInError(`Could not sign in.${message}`);
+      }
+    } finally {
+      setSigningIn(false);
+    }
+  };
   const status = (p: Product) =>
     availability(p, Date.now(), config.staleAfterHours);
   const go = (p: Page) => {
@@ -279,12 +286,7 @@ function App() {
             <p>
               Find pantry favorites and a little inspiration for your next meal.
             </p>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                setEntered(true);
-              }}
-            >
+            <form onSubmit={signIn}>
               {!isDemo && (
                 <label className="field">
                   Staff access token
@@ -294,16 +296,25 @@ function App() {
                     value={token}
                     onChange={(e) => setToken(e.target.value)}
                     required
+                    disabled={signingIn}
                     placeholder="Enter your staff access token"
                   />
                 </label>
               )}
-              <button className="primary">
-                {isDemo ? "Explore the demo" : "Continue with staff access"}
+              {signInError && (
+                <p className="error" role="alert">
+                  {signInError}
+                </p>
+              )}
+              <button className="primary" disabled={signingIn}>
+                {isDemo
+                  ? "Explore the demo"
+                  : signingIn
+                    ? "Checking staff access…"
+                    : "Continue with staff access"}
                 <ArrowRight size={16} />
               </button>
             </form>
-            <Connection onConnect={connected} />
             <div className="divider">student access</div>
             <button className="secondary" disabled>
               Campus sign-in · coming soon
@@ -673,7 +684,6 @@ function App() {
                     : "Products, categories, and inventory load from the staff-authenticated API. All pages are included in browsing and search."}
                 </p>
               </div>
-              <Connection onConnect={connected} />
               <label className="field">
                 Backend connection
                 <input
@@ -697,7 +707,7 @@ function App() {
                       setChecking(true);
                       setHealth("");
                       try {
-                        await request("/health");
+                        await checkBackendHealth();
                         setHealth("Backend health check succeeded.");
                       } catch (e) {
                         setHealth((e as Error).message);
@@ -736,6 +746,7 @@ function App() {
                   className="primary"
                   onClick={() => {
                     setToken("");
+                    setHealth("");
                     setEntered(false);
                     setProducts(isDemo ? demoProducts : []);
                     setPage("home");

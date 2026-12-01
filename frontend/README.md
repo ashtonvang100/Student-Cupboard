@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Open the URL printed by Vite. The default is a clearly labeled demo with sample inventory. Profile → View welcome screen opens the welcome/sign-in concept.
+Open the URL printed by Vite. The checked-in configuration uses `/api` for live staff access. An empty API base in `public/config.js` enables the demo with sample inventory.
 
 ```sh
 npm run build
@@ -22,9 +22,9 @@ npm run preview
 ## Connect the existing local backend
 
 1. Start your existing backend at `http://127.0.0.1:3000` using its own setup instructions.
-2. Open Profile → Connect your backend and enter `/api` as the address, or configure `/api` in `public/config.js`.
-3. Run `npm run dev`. Vite proxies `/api` to port 3000 without removing the prefix.
-4. Enter your privately issued staff token in the connection form or welcome screen. It stays in React memory, never in local storage, source, or configuration. Reloading clears it.
+2. Run `npm run dev`. Vite forwards the configured `/api` path to port 3000.
+3. Enter your privately issued staff token on the welcome screen. Sign-in checks backend health, authenticates the token, and loads the catalog before opening the app. Reloading clears the token from React memory.
+4. In Profile, the **Backend connection** field shows the configured API base. **Check connection** runs the backend health check.
 
 The frontend fetches all pages of `/products`, `/categories`, and `/inventory` using `limit=100` and `pagination.hasMore`. It joins `inventory.productId` to `product.id` and categories by `categoryId`. Inventory IDs are retained separately. Search and category filtering apply across the loaded catalog. These independent paginated reads are not an atomic snapshot.
 
@@ -58,9 +58,8 @@ Never put database credentials, an OpenAI key, or staff tokens into `config.js`.
 
 ## Structure
 
-- `src/main.tsx`: screens and interactions.
+- `src/main.tsx`: screens, staff sign-in, and read-only connection information in Profile.
 - `src/api.ts` and `src/transport.mjs`: staff authentication, API errors, pagination, resource loading and scan calls.
-- `src/Connection.tsx`: session-only connection form, health and authenticated catalog verification.
 - `src/LiveScan.tsx`: live scan workflow.
 - `src/domain.mjs`: resource mapping, freshness, upload/review validation.
 - `src/data.ts`: demo data and frontend types.
@@ -79,4 +78,4 @@ Repository: https://github.com/ashtonvang100/Student-Cupboard.git
 
 Commit: `23685be10ddae2daf8b9278d36f5eac890e9e444`. A local, unchanged checkout is at `../backend-reference/backend`. The repository is code, not a hosted service. No backend was running and no configured database or staff credentials were available; live end-to-end verification remains pending. No databases or credentials were created or modified.
 
-To make it live, the backend owner must provide the existing PostgreSQL connection, configure per-person staff tokens, review/apply the repository migrations against the intended database, and start/deploy the backend. AI scans additionally need its server-side OpenAI key. For the published frontend, deploy an HTTPS API and configure its CORS allowlist (including Authorization, Content-Type and Idempotency-Key request headers, GET/POST/PATCH/OPTIONS methods) for the published site origin. The source currently does not enable CORS. Then use Profile → Connect your backend.
+To make it live, the backend owner must provide the existing PostgreSQL connection, configure per-person staff tokens, review/apply the repository migrations against the intended database, and start/deploy the backend. AI scans additionally need its server-side OpenAI key. For a separately hosted HTTPS API, use the deployment configuration above and allow Authorization, Content-Type and Idempotency-Key request headers and GET/POST/PATCH/OPTIONS methods. Staff sign in on the welcome screen.
