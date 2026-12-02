@@ -1,3 +1,5 @@
+import { diagnosticResponse } from "./staff-auth-diagnostics.mjs";
+
 export async function apiRequest(baseUrl, path, token = "", options = {}) {
   const {
     origin = globalThis.location?.origin,
@@ -7,6 +9,9 @@ export async function apiRequest(baseUrl, path, token = "", options = {}) {
     signal,
     timeout = 15000,
     idempotencyKey,
+    onResponse = /** @type {((response: ReturnType<typeof diagnosticResponse>) => void) | undefined} */ (
+      undefined
+    ),
   } = options;
   const base = new URL(baseUrl, origin);
   if (base.username || base.password || base.search || base.hash)
@@ -43,6 +48,7 @@ export async function apiRequest(baseUrl, path, token = "", options = {}) {
     redirect: "error",
   });
   const payload = await response.json().catch(() => null);
+  onResponse?.(diagnosticResponse(response.status, payload));
   if (!response.ok) {
     const error = new Error(
       response.status === 401
