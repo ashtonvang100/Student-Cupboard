@@ -77,6 +77,18 @@ navigator.mediaDevices
 
 ## Troubleshooting
 
+### Temporary staff sign-in diagnostics
+
+To include the diagnostics panel in your local phone preview, start it with the build flag and your assigned ngrok hostname. Stop an existing preview first if port 4173 is in use. You can keep the same tunnel running.
+
+```sh
+VITE_STAFF_AUTH_DIAGNOSTICS=1 \
+  __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=your-assigned-name.ngrok-free.dev \
+  npm run preview:phone
+```
+
+Reload the ngrok page on your phone, paste the staff token, and submit. **Development sign-in diagnostics** appears below the form and updates on each attempt. It reports input format, backend health, and the last attempted HTTP response for each catalog collection. After a successful check, select **Open Student Cupboard**. Start the preview again without `VITE_STAFF_AUTH_DIAGNOSTICS` to remove the panel from the build.
+
 | Symptom                                                         | What to check                                                                                                                                                                                                       |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ngrok` is missing or reports an authentication error           | Install the agent, run `ngrok config add-authtoken` with your own dashboard token, and run `ngrok config check`.                                                                                                    |

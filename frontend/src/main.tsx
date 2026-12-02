@@ -31,8 +31,22 @@ import {
   Product,
 } from "./data";
 import { availability, validateImages, canApprove } from "./domain.mjs";
-import { checkBackendHealth, config, getCatalog, isDemo } from "./api";
+import {
+  checkBackendHealth,
+  config,
+  getCatalog,
+  isDemo,
+  type StaffCheckPath,
+  type StaffCheckResults,
+} from "./api";
 import { LiveScan } from "./LiveScan";
+import {
+  StaffAuthDiagnostics,
+  type StaffAuthAttempt,
+} from "./StaffAuthDiagnostics";
+import { signInDiagnosis, staffTokenFacts } from "./staff-auth-diagnostics.mjs";
+const staffDiagnosticsEnabled =
+  import.meta.env.VITE_STAFF_AUTH_DIAGNOSTICS === "1";
 type Page = "home" | "browse" | "chat" | "updates" | "profile" | "scan";
 type ScanItem = {
   name: string;
@@ -89,6 +103,9 @@ function App() {
   const [token, setToken] = useState("");
   const [signingIn, setSigningIn] = useState(false);
   const [signInError, setSignInError] = useState("");
+  const [staffAuthAttempt, setStaffAuthAttempt] =
+    useState<StaffAuthAttempt | null>(null);
+  const [staffChecksPassed, setStaffChecksPassed] = useState(false);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
   const [filter, setFilter] = useState("all");
@@ -143,27 +160,42 @@ function App() {
     if (signingIn) return;
 
     const staffToken = token.trim();
+    const input = staffTokenFacts(token);
+    const checks: StaffCheckResults = {};
+    const reportCheck = (
+      path: StaffCheckPath,
+      result: NonNullable<StaffCheckResults[StaffCheckPath]>,
+    ) => {
+      checks[path] = result;
+      if (staffDiagnosticsEnabled)
+        setStaffAuthAttempt({ input, checks: { ...checks } });
+    };
+    const reportSummary = (passed: boolean) => {
+      const summary = signInDiagnosis(input, checks, passed);
+      if (staffDiagnosticsEnabled)
+        setStaffAuthAttempt({ input, checks: { ...checks }, summary });
+      else if (!passed) setSignInError(summary);
+    };
     setSignInError("");
+    setStaffChecksPassed(false);
     if (!staffToken) {
-      setSignInError("Enter your staff access token.");
+      reportSummary(false);
       return;
     }
 
+    if (staffDiagnosticsEnabled) setStaffAuthAttempt({ input, checks: {} });
     setSigningIn(true);
     try {
-      await checkBackendHealth();
-      const catalog = await getCatalog(staffToken);
+      await checkBackendHealth(reportCheck);
+      const catalog = await getCatalog(staffToken, undefined, reportCheck);
       setToken(staffToken);
       setProducts(catalog);
       setError("");
-      setEntered(true);
-    } catch (error) {
-      if (error instanceof Error && "status" in error && error.status === 401) {
-        setSignInError("Staff access token is invalid or has expired.");
-      } else {
-        const message = error instanceof Error ? ` ${error.message}` : "";
-        setSignInError(`Could not sign in.${message}`);
-      }
+      reportSummary(true);
+      if (staffDiagnosticsEnabled) setStaffChecksPassed(true);
+      else setEntered(true);
+    } catch {
+      reportSummary(false);
     } finally {
       setSigningIn(false);
     }
@@ -294,8 +326,11 @@ function App() {
                     type="password"
                     autoComplete="off"
                     value={token}
-                    onChange={(e) => setToken(e.target.value)}
-                    required
+                    onChange={(e) => {
+                      setToken(e.target.value);
+                      setStaffChecksPassed(false);
+                    }}
+                    required={!staffDiagnosticsEnabled}
                     disabled={signingIn}
                     placeholder="Enter your staff access token"
                   />
@@ -315,6 +350,16 @@ function App() {
                 <ArrowRight size={16} />
               </button>
             </form>
+            {staffDiagnosticsEnabled && !isDemo && (
+              <>
+                <StaffAuthDiagnostics attempt={staffAuthAttempt} />
+                {staffChecksPassed && (
+                  <button className="primary" onClick={() => setEntered(true)}>
+                    Open Student Cupboard
+                  </button>
+                )}
+              </>
+            )}
             <div className="divider">student access</div>
             <button className="secondary" disabled>
               Campus sign-in · coming soon
@@ -746,6 +791,8 @@ function App() {
                   className="primary"
                   onClick={() => {
                     setToken("");
+                    setStaffAuthAttempt(null);
+                    setStaffChecksPassed(false);
                     setHealth("");
                     setEntered(false);
                     setProducts(isDemo ? demoProducts : []);

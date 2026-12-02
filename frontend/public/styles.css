@@ -650,6 +650,42 @@ svg {
   border-radius: 7px;
   margin: 10px 0 14px;
 }
+.auth-diagnostics {
+  margin: 16px 0;
+  padding: 12px;
+  border: 1px solid #dce0d6;
+  border-radius: 7px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.auth-diagnostics h2 {
+  font-size: 16px;
+}
+.auth-diagnostics h3 {
+  margin: 12px 0 4px;
+  font-size: 14px;
+}
+.auth-diagnostics p {
+  margin: 4px 0;
+}
+.auth-diagnostics dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  font-size: 13px;
+  margin: 0;
+}
+.auth-diagnostics dd {
+  margin: 0;
+}
+.auth-diagnostics ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.auth-diagnostics li + li {
+  margin-top: 8px;
+}
 .divider {
   display: flex;
   gap: 12px;
