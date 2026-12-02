@@ -1,8 +1,9 @@
 export async function apiRequest(baseUrl,path,token='',options={}) {
  const {origin=globalThis.location?.origin,fetchImpl=globalThis.fetch,method='GET',body,signal,timeout=15000,idempotencyKey}=options;
  const base=new URL(baseUrl,origin);
+ const sameOriginProxy=baseUrl.startsWith('/')&&base.origin===origin&&base.pathname.startsWith('/api');
  if(base.username||base.password||base.search||base.hash)throw new Error('Use an API URL without credentials, query parameters, or a fragment.');
- if(base.protocol!=='https:'&&!(base.protocol==='http:'&&['localhost','127.0.0.1'].includes(base.hostname)))throw new Error('Use an HTTPS backend URL.');
+ if(!sameOriginProxy&&base.protocol!=='https:'&&!(base.protocol==='http:'&&['localhost','127.0.0.1','::1'].includes(base.hostname)))throw new Error('Use an HTTPS backend URL.');
  if(!path.startsWith('/')||path.startsWith('//'))throw new Error('Invalid API route.');
  const multipart=body instanceof FormData;
  const response=await fetchImpl(base.href.replace(/\/$/,'')+path,{

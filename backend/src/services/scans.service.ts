@@ -112,6 +112,8 @@ export class ScansService {
       })
       .onConflictDoNothing()
       .returning();
+    let scanToProcess: typeof inventoryScans.$inferSelect;
+    if (created) scanToProcess = created;
     if (!created) {
       const [byKey] = await this.db
         .select()
@@ -140,7 +142,22 @@ export class ScansService {
           "IDEMPOTENCY_CONFLICT",
           "Key was already used for different images or area",
         );
-      return existing;
+      if (existing.status !== "failed") return existing;
+      // A failed attempt (for example, a temporary AI rate limit) can be
+      // retried with the same upload. Claim it atomically so concurrent retries
+      // do not submit the same photos to the AI service twice.
+      const [retrying] = await this.db
+        .update(inventoryScans)
+        .set({ status: "processing", errorCode: null, analysis: null, items: [] })
+        .where(
+          and(
+            eq(inventoryScans.id, existing.id),
+            eq(inventoryScans.status, "failed"),
+          ),
+        )
+        .returning();
+      if (!retrying) return this.get(existing.id);
+      scanToProcess = retrying;
     }
     try {
       const result = analysisSchema.safeParse(
@@ -160,7 +177,7 @@ export class ScansService {
       const [scan] = await this.db
         .update(inventoryScans)
         .set({ status: "pending_review", analysis, items })
-        .where(eq(inventoryScans.id, created.id))
+        .where(eq(inventoryScans.id, scanToProcess.id))
         .returning();
       return scan!;
     } catch (error) {
@@ -168,7 +185,7 @@ export class ScansService {
       await this.db
         .update(inventoryScans)
         .set({ status: "failed", errorCode: code })
-        .where(eq(inventoryScans.id, created.id));
+        .where(eq(inventoryScans.id, scanToProcess.id));
       throw error;
     }
   }
@@ -295,7 +312,7 @@ export class ScansService {
             "Inventory changed after this scan began; rescan before approval",
           );
         if (stock!.unit !== item.unit)
-          conflict("Reviewed unit must match the inventory unit");
+          conflict(`Reviewed unit must match the inventory unit "${stock!.unit}"`);
         const [baseline] = await tx
           .select()
           .from(inventoryAreaCounts)

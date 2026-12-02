@@ -1,4 +1,4 @@
-export type Product = {id:string; name:string; category:string; image:string; quantity:number; updatedAt:string|null; inventoryId?:number; inventoryUpdatedAt?:string|null; unclear?:boolean; nutrition:null|{calories:number|null;protein:number|null;carbs:number|null;fat:number|null}; serving:string; description:string};
+export type Product = {id:string; name:string; category:string; image:string; quantity:number; unit?:string; updatedAt:string|null; inventoryId?:number; inventoryUpdatedAt?:string|null; unclear?:boolean; nutrition:null|{calories:number|null;protein:number|null;carbs:number|null;fat:number|null}; serving:string; description:string};
 export const photo = (id:string,w=700) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${w}&q=85`;
 export const images = {
  fruit:photo('photo-1619566636858-adf3ef46400b'),

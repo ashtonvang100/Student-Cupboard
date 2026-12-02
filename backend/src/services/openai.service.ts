@@ -70,11 +70,18 @@ export class OpenAIVisionService implements VisionAnalyzer {
       if (error instanceof ApiError) throw error;
       if (error instanceof OpenAI.APIConnectionTimeoutError)
         throw new ApiError(504, "AI_TIMEOUT", "AI analysis timed out");
+      if (error instanceof OpenAI.RateLimitError &&
+          (error.code === "insufficient_quota" || error.type === "insufficient_quota"))
+        throw new ApiError(
+          429,
+          "AI_QUOTA_EXCEEDED",
+          "The OpenAI API account has no available quota. Check its API billing and usage, then retry this scan.",
+        );
       if (error instanceof OpenAI.RateLimitError)
         throw new ApiError(
           429,
           "AI_RATE_LIMIT",
-          "AI service is rate limited; retry later with a new scan key",
+          "AI service is temporarily rate limited; wait, then retry this scan using the same photos.",
         );
       if (
         error instanceof SyntaxError ||
@@ -88,7 +95,7 @@ export class OpenAIVisionService implements VisionAnalyzer {
       throw new ApiError(
         502,
         "AI_UNAVAILABLE",
-        "AI analysis failed; retry later with a new scan key",
+        "AI analysis failed; retry this scan using the same photos.",
       );
     }
   }
