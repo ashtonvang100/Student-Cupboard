@@ -1,2 +1,10 @@
 import {defineConfig} from 'vite';
-export default defineConfig({server:{proxy:{'/api':{target:'http://127.0.0.1:3000',changeOrigin:true,timeout:130000,proxyTimeout:130000}}}});
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+const projectRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const certificateDir=path.join(projectRoot,'.local','https');
+const cert=path.join(certificateDir,'server-cert.pem');
+const key=path.join(certificateDir,'server-key.pem');
+const https=fs.existsSync(cert)&&fs.existsSync(key)?{cert:fs.readFileSync(cert),key:fs.readFileSync(key)}:undefined;
+export default defineConfig({server:{https,proxy:{'/api':{target:'http://127.0.0.1:3000',changeOrigin:true,timeout:130000,proxyTimeout:130000}}}});

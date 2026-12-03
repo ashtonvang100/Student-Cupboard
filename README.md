@@ -2,7 +2,7 @@
 
 The frontend and backend run together against a private local PostgreSQL database.
 
-- App: http://127.0.0.1:5173
+- App: https://127.0.0.1:5173
 - Backend: http://127.0.0.1:3000/api
 - PostgreSQL: 127.0.0.1:55433 (isolated project cluster)
 
@@ -15,6 +15,10 @@ The database contains three clearly labeled sample products. These are actual lo
 ## Start and stop
 
 On this Mac, double-click **Start Local App.command**. It starts PostgreSQL if needed, then the backend and frontend. Keep its Terminal window open. To stop everything, double-click **Stop Local App.command**. Data is preserved.
+
+### Use the live camera on a phone
+
+The local app starts Vite over HTTPS and prints a phone URL for the Mac's current network address. Connect the phone to the same Wi-Fi or hotspot, then open that HTTPS URL. The first start creates a private local certificate authority under the ignored `.local/https` folder. Install and trust `.local/https/foodgenie-local-ca.crt` on the phone (AirDrop is a convenient way to transfer it); iPhone also requires enabling full trust for the certificate under **Settings → General → About → Certificate Trust Settings**. Android can install it from the device's certificate/security settings. Keep the CA private key on this Mac and do not share it. The CA certificate is regenerated only if missing; server certificates update automatically when the Mac's network IP changes.
 
 The app was initially started in the background. Use **Stop Local App.command** before starting a second copy. Background logs are in `.local/app.log`.
 

@@ -14,8 +14,9 @@ try{
  let ready=false;for(let i=0;i<40;i++){if(closing)throw new Error('Backend exited');try{const r=await fetch('http://127.0.0.1:3000/api/health');if(r.ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,250))}
  if(!ready)throw new Error('Backend did not become healthy.');
  if(!fs.existsSync(path.join(local,'sample-data-seeded')))run(process.execPath,['scripts/seed.mjs']);
+ run(process.execPath,['scripts/local-https.mjs']);
  const frontend=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','0.0.0.0','--port','5173','--strictPort'],{cwd:path.join(root,'frontend'),env:process.env,stdio:'inherit'});children.push(frontend);
  frontend.on('exit',code=>{if(!closing){stop();process.exitCode=code||1}});
  fs.writeFileSync(path.join(local,'processes.json'),JSON.stringify({launcher:process.pid,backend:backend.pid,frontend:frontend.pid}));
- console.log('\nOpen http://127.0.0.1:5173 on this Mac or http://<this Mac Wi-Fi IP>:5173 on a device on the same Wi-Fi.\nSign in with the token from .local/staff-token.txt.\nCtrl+C stops the app. Use the Stop Local App script to also stop PostgreSQL.');
+ console.log('\nOpen https://127.0.0.1:5173 on this Mac or the HTTPS phone URL printed above on a device on the same Wi-Fi or hotspot.\nFor phone camera access, install and trust .local/https/foodgenie-local-ca.crt on the phone.\nSign in with the token from .local/staff-token.txt.\nCtrl+C stops the app. Use the Stop Local App script to also stop PostgreSQL.');
 }catch(e){console.error(e.message);stop();process.exitCode=1}
