@@ -43,7 +43,7 @@ try {
   }
   if (!ready) throw new Error("Backend did not become healthy.");
   if (!fs.existsSync(path.join(local, "sample-data-seeded")))
-    run(process.execPath, ["scripts/seed.mjs"]);
+    run(process.execPath, ["scripts/seed.mjs", "--if-empty"]);
   const frontend = spawn(
     process.execPath,
     [

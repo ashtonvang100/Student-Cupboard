@@ -10,7 +10,13 @@ The frontend and backend run together against a private local PostgreSQL databas
 
 Open the app URL. Copy the contents of `.local/staff-token.txt` into the **Staff access token** field, then choose **Continue with staff access**. This token is for this local database only. Never commit or share it.
 
-The database contains three clearly labeled sample products. These are actual local database records, not live Fresno State inventory. Their stock counts load through the real API. Shelf availability stays “Needs update” until supported shelf observations are available.
+For the local supervisor demo, populate the configured loopback database from the repository root:
+
+```sh
+npm run seed:demo
+```
+
+The command adds eight labeled sample products across Fruit, Vegetables, Grains, and Pantry. Repeating it keeps existing rows, quantities, and ledger entries intact. The frontend reads sample inventory through the same API as the regular catalog. Sample counts and nutrition are illustrative.
 
 ## Start and stop
 

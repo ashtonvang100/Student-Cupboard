@@ -6,6 +6,7 @@
     "dev": "node scripts/dev.mjs",
     "preview:phone": "npm --prefix frontend run build && npm --prefix frontend run preview -- --port 4173 --strictPort",
     "tunnel:phone": "ngrok http http://127.0.0.1:4173 --inspect=false",
+    "seed:demo": "node scripts/seed.mjs",
     "setup": "node scripts/setup.mjs",
     "stop": "node scripts/stop.mjs",
     "build": "pnpm --dir backend build && pnpm --dir frontend build",
