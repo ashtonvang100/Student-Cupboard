@@ -1,5 +1,5 @@
 import type { Nutrition } from "../db/schema.js";
-import { object, keys, string, integer, invalid } from "./common.js";
+import { object, keys, string, integer, invalid, MAX_INTEGER } from "./common.js";
 
 function nutrition(value: unknown): Nutrition {
   const input = object(value);
@@ -81,4 +81,39 @@ export function productInput(value: unknown, patch = false): ProductInput {
   if (patch && !Object.keys(result).length)
     invalid("Provide at least one field to update");
   return result;
+}
+
+
+const stockUnits = ["each", "pack", "case", "lb", "kg"] as const;
+type StockUnit = (typeof stockUnits)[number];
+
+export type ProductStockEdit = {
+  quantity: number;
+  expectedQuantity: number;
+  unit?: StockUnit;
+  expectedUnit?: string;
+};
+
+export function productUpdateInput(value: unknown) {
+  const { stock, ...metadata } = object(value);
+  if (stock === undefined) return { metadata: productInput(metadata, true) };
+  const count = object(stock);
+  keys(count, ["quantity", "expectedQuantity", "unit", "expectedUnit"]);
+  const stockEdit: ProductStockEdit = {
+    quantity: integer(count.quantity, "quantity", 0, MAX_INTEGER),
+    expectedQuantity: integer(count.expectedQuantity, "expectedQuantity", 0, MAX_INTEGER),
+  };
+  if ("expectedUnit" in count) {
+    stockEdit.expectedUnit = string(count.expectedUnit, "expectedUnit", 50);
+  }
+  if ("unit" in count) {
+    const unit = stockUnits.find(unit => unit === count.unit);
+    if (!unit) invalid("Choose each, pack, case, lb, or kg");
+    if (stockEdit.expectedUnit === undefined) invalid("expectedUnit is required when correcting a unit");
+    stockEdit.unit = unit;
+  }
+  return {
+    metadata: Object.keys(metadata).length ? productInput(metadata, true) : undefined,
+    stock: stockEdit,
+  };
 }

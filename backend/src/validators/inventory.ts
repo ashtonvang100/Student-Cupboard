@@ -1,3 +1,4 @@
+import { areaSchema, parse } from "./scans.js";
 import {
   object,
   keys,
@@ -63,4 +64,24 @@ export function transactionInput(value: unknown): TransactionInput {
     quantityChange: delta,
     reason: string(input.reason, "reason"),
   };
+}
+
+export function locationMoveInput(value: unknown) {
+  const input = object(value);
+  keys(input, ["from", "to", "quantity"]);
+  const from = input.from === null ? null : parse(areaSchema, input.from);
+  const to = parse(areaSchema, input.to);
+  if (from === to) invalid("Choose a different location");
+  return { from, to, quantity: integer(input.quantity, "quantity", 1) };
+}
+
+export type LocationMove = ReturnType<typeof locationMoveInput>;
+
+export function locationEditInput(value: unknown) {
+  const input = object(value);
+  keys(input, ["from", "to"]);
+  const from = parse(areaSchema, input.from);
+  const to = input.to === null ? null : parse(areaSchema, input.to);
+  if (from === to) invalid("Enter a different location name");
+  return { from, to };
 }

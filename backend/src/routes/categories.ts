@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import type { CategoriesService } from '../services/categories.service.js'
-import { body, collection, id, pagination } from '../validators/common.js'
+import { body, collection, id, keys, pagination } from '../validators/common.js'
 import { categoryInput } from '../validators/categories.js'
 
 export function categoryRoutes(service: CategoriesService) {
@@ -19,6 +19,12 @@ export function categoryRoutes(service: CategoriesService) {
   router.patch('/:id', async (c) => {
     const recordId = id(c.req.param('id'))
     return c.json({ data: await service.update(recordId, categoryInput(await body(c), true)) })
+  })
+  router.delete('/:id', async (c) => {
+    const query = c.req.query()
+    keys(query, ['moveTo'])
+    const moveTo = query.moveTo === undefined ? undefined : id(query.moveTo)
+    return c.json({ data: await service.remove(id(c.req.param('id')), moveTo) })
   })
   return router
 }

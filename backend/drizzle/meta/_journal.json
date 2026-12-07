@@ -22,6 +22,20 @@
       "when": 1794511326188,
       "tag": "0002_area_expiration",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796532155689,
+      "tag": "0003_archive_products",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796534296692,
+      "tag": "0004_manual_inventory_locations",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sum } from "drizzle-orm";
 import type { Database } from "../db/index.js";
 import {
   inventoryScans,
@@ -17,6 +17,7 @@ import {
   type Review,
 } from "../validators/scans.js";
 import type { Pagination } from "../validators/common.js";
+import { lockStockLocations } from "./inventory.service.js";
 import type { ScanImage } from "./images.service.js";
 import type { VisionAnalyzer } from "./openai.service.js";
 const conflict = (message: string): never => {
@@ -25,7 +26,7 @@ const conflict = (message: string): never => {
 const normalize = (value: string | null) => value?.trim().toLowerCase() ?? "";
 export function matchProduct(
   item: DetectedItem,
-  candidates: (typeof products.$inferSelect)[],
+  candidates: Pick<typeof products.$inferSelect, "id" | "name" | "brand" | "packageSize" | "variation" | "barcode">[],
 ) {
   const matches = candidates.filter(
     (p) =>
@@ -113,8 +114,9 @@ export class ScansService {
       .onConflictDoNothing()
       .returning();
     let scanToProcess: typeof inventoryScans.$inferSelect;
-    if (created) scanToProcess = created;
-    if (!created) {
+    if (created) {
+      scanToProcess = created;
+    } else {
       const [byKey] = await this.db
         .select()
         .from(inventoryScans)
@@ -170,7 +172,7 @@ export class ScansService {
           "AI response was malformed",
         );
       const analysis = result.data;
-      const candidates = await this.db.select().from(products);
+      const candidates = await this.db.select().from(products).where(isNull(products.archivedAt));
       const items = analysis.items.map((item) =>
         reviewItem(item, matchProduct(item, candidates)),
       );
@@ -250,7 +252,7 @@ export class ScansService {
   async approve(id: string, actorId: string) {
     return this.db.transaction(async (tx) => {
       // Serialize approvals, including new product identity creation, before any row locks.
-      await tx.execute(sql`select pg_advisory_xact_lock(8241)`);
+      await tx.execute(lockStockLocations);
       const [scan] = await tx
         .select()
         .from(inventoryScans)
@@ -277,7 +279,7 @@ export class ScansService {
               "New products require a name, categoryId and no productId",
             );
           // Serialize creation of identical scan products across different scans.
-          const existing = await tx.select().from(products);
+          const existing = await tx.select().from(products).where(isNull(products.archivedAt));
           if (matchProduct(item, existing))
             conflict("A matching product exists; select it instead");
           const [product] = await tx
@@ -298,7 +300,7 @@ export class ScansService {
           conflict("Select an existing product or explicitly mark it as new");
         if (seen.has(productId!))
           conflict(
-            "Multiple items target the same product; combine their quantities or exclude duplicates",
+            "Multiple detections match the same product. Correct the matches, or reject this scan and try again with less overlap.",
           );
         seen.add(productId!);
         const [stock] = await tx
@@ -307,6 +309,9 @@ export class ScansService {
           .where(eq(inventory.productId, productId!))
           .for("update");
         if (!stock) conflict("Selected product has no inventory");
+        const [active] = await tx.select({ id: products.id }).from(products)
+          .where(and(eq(products.id, productId!), isNull(products.archivedAt)));
+        if (!active) conflict("Selected product was deleted. Choose an active product or create a new one.");
         if (!item.isNewProduct && stock!.updatedAt > scan.createdAt)
           conflict(
             "Inventory changed after this scan began; rescan before approval",
@@ -324,17 +329,23 @@ export class ScansService {
           );
         if (baseline && baseline.updatedAt > scan.createdAt)
           conflict("A newer count for this area was approved; rescan the area");
-        if (
-          !baseline &&
-          !item.isNewProduct &&
-          item.initialAreaQuantity === null
-        )
-          conflict(
-            "First count requires initialAreaQuantity: the amount already included in current inventory",
-          );
-        const previousArea =
-          baseline?.quantity ??
-          (item.isNewProduct ? 0 : item.initialAreaQuantity!);
+        let previousArea = baseline?.quantity ?? item.initialAreaQuantity;
+        if (item.isNewProduct) previousArea = 0;
+        if (previousArea === null) {
+          const [tracked] = await tx
+            .select({ quantity: sum(inventoryAreaCounts.quantity) })
+            .from(inventoryAreaCounts)
+            .where(eq(inventoryAreaCounts.productId, productId!));
+          if (Number(tracked?.quantity ?? 0) !== stock!.quantity) {
+            throw new ApiError(
+              409,
+              "AREA_BASELINE_REQUIRED",
+              `${item.productName || "This product"} has inventory that does not match its tracked storage counts. Reconcile inventory or provide initialAreaQuantity before approving its first scan in this area.`,
+            );
+          }
+          // Existing area counts cover all stock, so none of it belongs to this new area.
+          previousArea = 0;
+        }
         if (previousArea > stock!.quantity)
           conflict(
             "Area baseline exceeds current inventory; reconcile manual changes first",

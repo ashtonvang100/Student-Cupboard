@@ -3,12 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {root,local,run,startDatabase,backendEnv} from './common.mjs';
 if(!fs.existsSync(path.join(local,'settings.json')))run(process.execPath,['scripts/setup.mjs']);
-else startDatabase();
+else {
+ startDatabase();
+ run(process.execPath,['--import','tsx','scripts/migrate.ts'],{cwd:path.join(root,'backend')});
+}
 const env=backendEnv();
 const children=[];let closing=false;
 function stop(){if(closing)return;closing=true;for(const c of children)c.kill('SIGTERM');}
 process.on('SIGINT',stop);process.on('SIGTERM',stop);
-const backend=spawn(process.execPath,['--import','tsx','src/index.ts'],{cwd:path.join(root,'backend'),env:{...process.env,...env},stdio:'inherit'});children.push(backend);
+const backend=spawn(process.execPath,['--watch','--import','tsx','src/index.ts'],{cwd:path.join(root,'backend'),env:{...process.env,...env},stdio:'inherit'});children.push(backend);
 backend.on('exit',code=>{if(!closing){console.error(`Backend stopped (${code}).`);stop();process.exitCode=code||1}});
 try{
  let ready=false;for(let i=0;i<40;i++){if(closing)throw new Error('Backend exited');try{const r=await fetch('http://127.0.0.1:3000/api/health');if(r.ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,250))}

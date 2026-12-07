@@ -76,17 +76,19 @@ Send numeric body fields as JSON numbers, not strings from form inputs. Read-onl
 | GET | `/categories/:id` | Category ID | 200 category |
 | POST | `/categories` | Category creation body | 201 category; `Location` header |
 | PATCH | `/categories/:id` | Category ID, category patch body | 200 updated category |
+| DELETE | `/categories/:id` | Category ID, optional `moveTo` destination category ID | 200 removed category ID |
 | GET | `/products` | `page`, `limit` | 200 product collection |
 | GET | `/products/:id` | Product ID | 200 product |
 | POST | `/products` | Product creation body | 201 product; `Location` header; zero-stock inventory also created |
-| PATCH | `/products/:id` | Product ID, product patch body | 200 updated product |
+| PATCH | `/products/:id` | Product ID, product patch body, optional stock edit | 200 updated product |
+| DELETE | `/products/:id` | Product ID | 200 removed product ID |
 | GET | `/inventory` | `page`, `limit` | 200 inventory collection |
 | GET | `/inventory/:id` | Inventory ID | 200 inventory record |
 | PATCH | `/inventory/:id` | Inventory ID, inventory patch body | 200 updated inventory record |
 | GET | `/inventory/:id/transactions` | Inventory ID; `page`, `limit` | 200 transaction collection |
 | POST | `/inventory/:id/transactions` | Inventory ID, transaction body | 201 transaction; inventory quantity updated atomically |
 
-The preserved starter `GET /` returns plain text `Hello Hono!` outside the API namespace. There are no deletion endpoints or history modification endpoints.
+The preserved starter `GET /` returns plain text `Hello Hono!` outside the API namespace. Transaction history cannot be edited.
 
 ## Health
 
@@ -115,6 +117,8 @@ Content-Type: application/json
 ```
 
 Example PATCH body: `{ "description": null }`. GET detail returns the same record shape. Duplicate names return 409.
+
+To remove a category, call `DELETE /api/categories/:id`. If it contains products, supply `?moveTo=<category-id>` to move them to another category in the same transaction. Without a destination, a category in use returns `409 CATEGORY_IN_USE`. Products and stock are preserved.
 
 ## Products
 
@@ -156,6 +160,10 @@ Content-Type: application/json
 
 Example PATCH body: `{ "brand": "New Brand", "barcode": null }`. GET detail returns the same record shape. A nonexistent category returns 409 `INVALID_REFERENCE`. Duplicate barcodes return 409 `CONFLICT`.
 
+To set a product count from the product editor, include `stock: { "quantity": 12, "expectedQuantity": 10 }` in its PATCH body. The count and any product edits commit together, and the count change is recorded in stock history. A stale expected count returns `409 STOCK_CHANGED`. Manual adjustments update the total inventory count. To correct the unit, also supply `unit` and `expectedUnit` in the same `stock` object. Unit corrections do not convert the quantity or historic area counts.
+
+Deleting a product removes it from active products, inventory, and scan matching. Its historical scan and stock records are retained.
+
 ## Inventory
 
 The API creates one row automatically for each new product with quantity 0, unit `each`, and threshold 0. There is no manual inventory creation endpoint. GET returns:
@@ -181,6 +189,12 @@ Content-Type: application/json
 ```
 
 Response: the updated inventory record in `{ "data": ... }`. A real quantity change creates an `adjustment` history row containing the delta; unchanged quantity creates no history. Metadata-only patches create no quantity transaction. Quantity and history changes are atomic. Unit changes do not convert quantities and require zero current stock even when the request also sets quantity to zero.
+
+### Storage locations
+
+`GET /api/inventory/locations` lists active inventory records with their location counts. The standard collection pagination applies to inventory records. Each record includes `id` (inventory ID), `name`, `total`, `unit`, and `areas` (an array of `{ area, quantity }` objects). Zero-count rows retain the baseline for later scans. The difference between `total` and the sum of the area counts is unassigned stock.
+
+`POST /api/inventory/:id/locations/move` accepts `{ from, to, quantity }`. Use `from: null` to assign unassigned stock. The quantity must equal the source count shown in the list. The move transfers that count to an existing or new destination, updates scan baselines, and leaves the inventory total unchanged. A stale count, mismatched stock totals, or incompatible expiration information returns a conflict.
 
 ## Inventory transactions
 

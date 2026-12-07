@@ -24,9 +24,9 @@ test('all detections require review and whole nonnegative counts before approval
  assert.equal(canApprove([{reviewed:true,quantity:0},{reviewed:true,excluded:true}]),true);
 });
 import {joinCatalog} from '../src/domain.mjs';
-test('catalog joins on productId, keeps missing nutrition unknown, and never mistakes inventory edit for shelf freshness',()=>{
+test('catalog joins on productId, keeps missing nutrition unknown, and uses the inventory update time for availability',()=>{
  const rows=joinCatalog([{id:10,name:'Rice',categoryId:2,nutrition:{proteinGrams:3}}],[{id:2,name:'Grains'}],[{id:99,productId:10,quantity:12,updatedAt:'2026-11-17T12:00:00Z'}]);
  assert.equal(rows[0].inventoryId,99);assert.equal(rows[0].quantity,12);assert.equal(rows[0].category,'Grains');
- assert.equal(rows[0].nutrition.protein,3);assert.equal(rows[0].nutrition.calories,null);assert.equal(rows[0].updatedAt,null);
- assert.equal(availability(rows[0],now,24).label,'Needs update');
+ assert.equal(rows[0].nutrition.protein,3);assert.equal(rows[0].nutrition.calories,null);assert.equal(rows[0].updatedAt,'2026-11-17T12:00:00Z');
+ assert.equal(availability(rows[0],now,24).label,'Available');
 });

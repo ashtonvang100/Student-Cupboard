@@ -1,0 +1,1 @@
+ALTER TABLE "inventory_area_counts" ALTER COLUMN "scan_id" DROP NOT NULL;

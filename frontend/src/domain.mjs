@@ -16,6 +16,6 @@ export function joinCatalog(products,categories,inventory) {
  const inventoryByProductId=new Map(inventory.map(i=>[i.productId,i]));
  return products.map(p=>{
  const stock=inventoryByProductId.get(p.id);
- return {id:String(p.id),inventoryId:stock?.id,name:p.name,category:categoriesById.get(p.categoryId)||'Uncategorized',image:'/food-placeholder.svg',quantity:stock?.quantity??0,unit:stock?.unit,updatedAt:stock?.updatedAt??null,inventoryUpdatedAt:stock?.updatedAt??null,description:p.description||'No description recorded.',serving:p.nutrition?.servingSize||'Serving size not recorded',nutrition:p.nutrition?{calories:p.nutrition.calories??null,protein:p.nutrition.proteinGrams??null,carbs:p.nutrition.totalCarbohydrateGrams??null,fat:p.nutrition.totalFatGrams??null}:null};
+ return {id:String(p.id),inventoryId:stock?.id,name:p.name,createdAt:p.createdAt??null,categoryId:p.categoryId,category:categoriesById.get(p.categoryId)||'Uncategorized',image:'/food-placeholder.svg',quantity:stock?.quantity??0,unit:stock?.unit,updatedAt:stock?.updatedAt??null,inventoryUpdatedAt:stock?.updatedAt??null,description:p.description||'No description recorded.',serving:p.nutrition?.servingSize||'Serving size not recorded',nutrition:p.nutrition?{calories:p.nutrition.calories??null,protein:p.nutrition.proteinGrams??null,carbs:p.nutrition.totalCarbohydrateGrams??null,fat:p.nutrition.totalFatGrams??null,sodium:p.nutrition.sodiumMilligrams??null}:null};
  });
 }

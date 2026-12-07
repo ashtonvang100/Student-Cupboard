@@ -28,13 +28,14 @@ export const products = pgTable('products', {
   brand: varchar('brand', { length: 200 }),
   packageSize: varchar('package_size', { length: 100 }),
   variation: varchar('variation', { length: 200 }),
-  barcode: varchar('barcode', { length: 100 }).unique(),
+  barcode: varchar('barcode', { length: 100 }),
   description: text('description'),
   categoryId: integer('category_id').notNull().references(() => categories.id, { onDelete: 'restrict' }),
   nutrition: jsonb('nutrition').$type<Nutrition>(),
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (t) => [index('products_category_id_idx').on(t.categoryId), check('products_name_nonempty', sql`length(trim(${t.name})) > 0`), check('products_barcode_nonempty', sql`${t.barcode} IS NULL OR length(trim(${t.barcode})) > 0`)])
+}, (t) => [uniqueIndex('products_active_barcode_unique').on(t.barcode).where(sql`${t.archivedAt} IS NULL`), index('products_category_id_idx').on(t.categoryId), check('products_name_nonempty', sql`length(trim(${t.name})) > 0`), check('products_barcode_nonempty', sql`${t.barcode} IS NULL OR length(trim(${t.barcode})) > 0`)])
 
 export const inventory = pgTable('inventory', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
@@ -92,6 +93,6 @@ export const inventoryAreaCounts = pgTable('inventory_area_counts', {
   area: varchar('area', { length: 120 }).notNull(),
   expirationDate: date('expiration_date'),
   quantity: integer('quantity').notNull(),
-  scanId: uuid('scan_id').notNull().references(() => inventoryScans.id),
+  scanId: uuid('scan_id').references(() => inventoryScans.id),
   updatedAt: updatedAt(),
 }, t => [primaryKey({ columns: [t.productId, t.area] }), check('area_quantity_nonnegative', sql`${t.quantity} >= 0`)])

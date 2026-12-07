@@ -22,7 +22,7 @@ export class ApiError extends Error {
   }
 }
 
-function postgresCode(error: unknown): string | undefined {
+export function postgresCode(error: unknown): string | undefined {
   if (!error || typeof error !== "object") return undefined;
   if ("code" in error && typeof error.code === "string") return error.code;
   if ("cause" in error) return postgresCode(error.cause);

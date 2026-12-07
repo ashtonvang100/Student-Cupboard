@@ -449,4 +449,72 @@ describe("scan PostgreSQL integration", { skip: !url }, () => {
       "approved",
     );
   });
+  test("moves location stock atomically and uses the new baseline in later scans", async () => {
+    const stock = (await pool.query("select id, quantity from inventory where product_id=$1", [productId])).rows[0];
+    const totals = await pool.query(
+      "select coalesce(sum(quantity), 0)::int as tracked from inventory_area_counts where product_id=$1",
+      [productId],
+    );
+    const unassigned = stock.quantity - totals.rows[0].tracked;
+    assert.ok(unassigned > 0);
+
+    const source = `${actor}-move-source`;
+    const destination = `${actor}-move-destination`;
+    const move = (from: string | null, to: string, quantity: number) => app.request(
+      `/api/inventory/${stock.id}/locations/move`,
+      { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ from, to, quantity }) },
+    );
+
+    assert.equal((await move(null, source, unassigned)).status, 200);
+    const oldScan = await create(source);
+    await confirm(oldScan.id, unassigned);
+    assert.equal((await move(source, destination, unassigned)).status, 200);
+    assert.equal((await move(source, destination, unassigned)).status, 409);
+    await assert.rejects(service.approve(oldScan.id, actor), /Inventory changed|newer count/);
+
+    const response = await app.request("/api/inventory/locations?limit=100", {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    assert.equal(response.status, 200);
+    const { data } = await response.json() as {
+      data: {id: number; total: number; areas: {area: string; quantity: number}[]}[];
+    };
+    const moved = data.find(row => row.id === stock.id)!;
+    assert.equal(moved.total, stock.quantity);
+    assert.deepEqual(moved.areas.filter(row => row.area === source || row.area === destination), [
+      { area: destination, quantity: unassigned },
+      { area: source, quantity: 0 },
+    ]);
+
+    const newScan = await create(destination);
+    await confirm(newScan.id, unassigned + 1);
+    await service.approve(newScan.id, actor);
+    const updated = await pool.query("select quantity from inventory where id=$1", [stock.id]);
+    assert.equal(updated.rows[0].quantity, stock.quantity + 1);
+
+    const editLocation = (from: string, to: string | null) => app.request(
+      "/api/inventory/locations",
+      { method: "PATCH", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ from, to }) },
+    );
+    assert.equal((await editLocation(destination, source)).status, 409);
+    const renamed = `${actor}-renamed-shelf`;
+    assert.equal((await editLocation(destination, renamed.toUpperCase())).status, 200);
+    const renamedRow = await pool.query(
+      "select quantity, scan_id from inventory_area_counts where product_id=$1 and area=$2", [productId, renamed],
+    );
+    assert.deepEqual(renamedRow.rows, [{ quantity: unassigned + 1, scan_id: newScan.id }]);
+    assert.equal((await editLocation(destination, null)).status, 404);
+    assert.equal((await editLocation(renamed, null)).status, 200);
+    const remaining = await pool.query(
+      "select quantity from inventory_area_counts where product_id=$1 and area=$2", [productId, renamed],
+    );
+    assert.equal(remaining.rowCount, 0);
+    const finalStock = await pool.query("select quantity from inventory where id=$1", [stock.id]);
+    assert.equal(finalStock.rows[0].quantity, stock.quantity + 1);
+    assert.equal((await service.get(newScan.id)).area, destination);
+
+  });
+
 });
