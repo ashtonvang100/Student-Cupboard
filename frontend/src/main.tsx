@@ -17,8 +17,6 @@ import {
   Leaf,
   Camera,
   LogOut,
-  Check,
-  Upload,
   MessageCircle,
   Info,
   RefreshCw,
@@ -30,7 +28,7 @@ import {
   images,
   Product,
 } from "./data";
-import { availability, validateImages, canApprove } from "./domain.mjs";
+import { availability } from "./domain.mjs";
 import {
   checkBackendHealth,
   config,
@@ -39,7 +37,7 @@ import {
   type StaffCheckPath,
   type StaffCheckResults,
 } from "./api";
-import { LiveScan } from "./LiveScan";
+import { StaffPhotos } from "./StaffPhotos";
 import {
   StaffAuthDiagnostics,
   type StaffAuthAttempt,
@@ -48,12 +46,6 @@ import { signInDiagnosis, staffTokenFacts } from "./staff-auth-diagnostics.mjs";
 const staffDiagnosticsEnabled =
   import.meta.env.VITE_STAFF_AUTH_DIAGNOSTICS === "1";
 type Page = "home" | "browse" | "chat" | "updates" | "profile" | "scan";
-type ScanItem = {
-  name: string;
-  quantity: number;
-  reviewed: boolean;
-  excluded: boolean;
-};
 const read = (key: string): string[] => {
   try {
     const value = JSON.parse(localStorage.getItem(key) || "[]");
@@ -126,11 +118,6 @@ function App() {
   ]);
   const [draft, setDraft] = useState("");
   const chatEnd = useRef<HTMLDivElement>(null);
-  const [files, setFiles] = useState<File[]>([]);
-  const [area, setArea] = useState("");
-  const [scanError, setScanError] = useState("");
-  const [scan, setScan] = useState<ScanItem[] | null>(null);
-  const [approved, setApproved] = useState(false);
   const [checking, setChecking] = useState(false);
   const [health, setHealth] = useState("");
   useEffect(() => {
@@ -806,214 +793,12 @@ function App() {
               </div>
             </div>
           )}
-          {!isDemo && (
-            <div hidden={page !== "scan"}>
-              <LiveScan
-                key={`${config.apiBaseUrl}:${token}`}
-                token={token}
-                products={products}
-                onApproved={refreshCatalog}
-              />
-            </div>
-          )}
-          {page === "scan" && isDemo && (
-            <div className="panel">
-              <Camera />
-              <h2>Update a shelf, one photo at a time.</h2>
-              <p>
-                Upload photos of one storage area, review the detected items,
-                and approve the results. Inventory changes only after staff
-                approval.
-              </p>
-              <div className="notice">
-                <Info />
-                <p>
-                  {isDemo
-                    ? "Demo workflow: photos stay in this browser. Sample detections are not AI analysis and never change real inventory."
-                    : "The upload and review endpoints must be confirmed from INVENTORY_SCANNING.md before live scanning is enabled."}
-                </p>
-              </div>
-              <label className="field">
-                Storage area
-                <input
-                  placeholder="e.g. pantry-shelf-a"
-                  value={area}
-                  onChange={(e) => {
-                    setArea(e.target.value);
-                    setScan(null);
-                    setApproved(false);
-                  }}
-                  disabled={!!scan}
-                />
-              </label>
-              <div className="upload">
-                <Upload />
-                <label className="field">
-                  Choose 1–5 shelf photos
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    multiple
-                    disabled={!!scan}
-                    onChange={(e) => {
-                      const next = Array.from(e.target.files || []);
-                      setScanError(validateImages(next));
-                      setFiles(next);
-                      setScan(null);
-                      setApproved(false);
-                    }}
-                  />
-                </label>
-                <p>
-                  JPEG, PNG, or WebP · 8 MiB per photo
-                  <br />
-                  24 MiB total
-                </p>
-                {files.map((f, i) => (
-                  <p key={i}>
-                    {f.name} · {(f.size / 1024 / 1024).toFixed(1)} MiB
-                  </p>
-                ))}
-              </div>
-              {scanError && (
-                <p className="error" role="alert">
-                  {scanError}
-                </p>
-              )}
-              {!scan && (
-                <button
-                  className="primary"
-                  style={{ marginTop: 20 }}
-                  disabled={!isDemo || !area.trim() || !!validateImages(files)}
-                  onClick={() => {
-                    setScan([
-                      {
-                        name: "Fresh apples",
-                        quantity: 8,
-                        reviewed: false,
-                        excluded: false,
-                      },
-                      {
-                        name: "Whole wheat bread",
-                        quantity: 3,
-                        reviewed: false,
-                        excluded: false,
-                      },
-                    ]);
-                    setApproved(false);
-                  }}
-                >
-                  Preview sample scan
-                  <ArrowRight size={16} />
-                </button>
-              )}
-              {scan && (
-                <>
-                  <h2>
-                    {approved
-                      ? "Demo review completed"
-                      : "Review every detected item"}
-                  </h2>
-                  <p>
-                    {approved
-                      ? "No inventory was changed. The live backend will reconcile approved counts for this area, including first-scan baseline quantities."
-                      : "These are sample detections. Confirm or exclude every item. In the live workflow, first scans also need the quantity already included in inventory."}
-                  </p>
-                  {scan.map((item, i) => (
-                    <div
-                      className="notice"
-                      key={i}
-                      style={{ alignItems: "flex-start" }}
-                    >
-                      <div style={{ flex: 1 }}>
-                        <strong>{item.name}</strong>
-                        <label className="field" style={{ margin: "10px 0" }}>
-                          Count
-                          <input
-                            type="number"
-                            min="0"
-                            step="1"
-                            value={item.quantity}
-                            disabled={approved || item.excluded}
-                            onChange={(e) =>
-                              setScan(
-                                scan.map((s, j) =>
-                                  j === i
-                                    ? {
-                                        ...s,
-                                        quantity: Number(e.target.value),
-                                        reviewed: false,
-                                      }
-                                    : s,
-                                ),
-                              )
-                            }
-                          />
-                        </label>
-                        <label style={{ fontSize: 12 }}>
-                          <input
-                            type="checkbox"
-                            checked={item.excluded}
-                            disabled={approved}
-                            onChange={(e) =>
-                              setScan(
-                                scan.map((s, j) =>
-                                  j === i
-                                    ? {
-                                        ...s,
-                                        excluded: e.target.checked,
-                                        reviewed: e.target.checked,
-                                      }
-                                    : s,
-                                ),
-                              )
-                            }
-                          />{" "}
-                          Exclude this item
-                        </label>
-                      </div>
-                      <button
-                        className="chip"
-                        disabled={approved || item.excluded}
-                        onClick={() =>
-                          setScan(
-                            scan.map((s, j) =>
-                              j === i ? { ...s, reviewed: !s.reviewed } : s,
-                            ),
-                          )
-                        }
-                      >
-                        {item.reviewed ? <Check size={15} /> : null}
-                        {item.reviewed ? "Reviewed" : "Confirm"}
-                      </button>
-                    </div>
-                  ))}
-                  <div style={{ display: "flex", gap: 10, marginTop: 20 }}>
-                    <button
-                      className="primary"
-                      disabled={!canApprove(scan) || approved}
-                      onClick={() => {
-                        setApproved(true);
-                        setToast("Demo review complete. No inventory changed.");
-                      }}
-                    >
-                      {approved ? "Demo completed" : "Complete demo review"}
-                    </button>
-                    <button
-                      className="secondary"
-                      onClick={() => {
-                        setScan(null);
-                        setFiles([]);
-                        setApproved(false);
-                      }}
-                    >
-                      Start over
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
+          <StaffPhotos
+            key={token}
+            token={token}
+            visible={page === "scan"}
+            demo={isDemo}
+          />
         </main>
       </div>
       <nav className="bottom-nav" aria-label="Mobile navigation">

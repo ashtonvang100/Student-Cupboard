@@ -58,22 +58,9 @@ Run this setup on your Mac with a **local test database** and local staff creden
 
 1. Turn Wi-Fi off and confirm the phone has a cellular data connection. Open the public HTTPS frontend URL in Safari or Chrome. If ngrok shows an interstitial, choose **Visit Site** before signing in. Keep the Mac online and awake. [ngrok browser interstitial](https://ngrok.com/docs/pricing-limits/free-plan-limits#removing-the-interstitial-page)
 2. Enter your local Student Cupboard staff token on the welcome screen. For the combined local app, it is in `.local/staff-token.txt` on the Mac. Sign-in uses the configured `/api` path on the public HTTPS origin. Keep the token private.
-3. Open the scan screen and select **Shelf photos**. Use the camera if the phone's picker offers it. Otherwise, take a fresh photo with the phone's camera app and select the photo from the picker. The current scan screen uses a file input. An in-app live camera preview, installability, and offline capture are outside this setup. Test with JPEG, PNG, or WebP. To check the HTTPS context in remote browser developer tools, evaluate `window.isSecureContext`. A successful HTTPS load allows you to test camera permission behavior, which the browser and OS govern. [W3C HTML Media Capture](https://www.w3.org/TR/html-media-capture/)
-4. Use test photos and enter a test area name. **Upload and analyze** needs a server-side `OPENAI_API_KEY` configured in `backend/.env`. It sends the photos for analysis. The current scan flow writes stock on approval, so leave the scan unapproved if you only want to test photo upload and analysis.
+3. From **Profile**, open **Staff photo workflow**. Choose **Open live camera**, allow access, and capture a test shelf photo. Check the inline preview, portrait and landscape framing, and the captured thumbnail. Remove the photo and retake it. Close the camera, then open it again and navigate away while the preview is live. Check that the phone's camera indicator turns off in both cases. Repeat with camera permission denied and try **Use device camera** or **Choose shelf photos**.
+4. Enter the test storage area, add the requested shelf photos, and select **Submit photos**. The existing scan API uses the server-side `OPENAI_API_KEY` to analyze the upload and returns a scan ID. The staff screen requires only photo submission. The backend records scan metadata and analysis and does not retain the original image files.
 5. When done, stop ngrok first with `Ctrl+C`, then stop the preview with `Ctrl+C`. Stop the local app separately if desired.
-
-To test the browser's camera permission separately from the file picker, run this in the phone's remote browser console on the public page. Allow the prompt if shown. A successful request stops the camera immediately. [W3C Media Capture and Streams](https://www.w3.org/TR/mediacapture-streams/)
-
-```js
-console.log(window.isSecureContext);
-navigator.mediaDevices
-  .getUserMedia({ video: { facingMode: { ideal: "environment" } } })
-  .then((stream) => {
-    stream.getTracks().forEach((track) => track.stop());
-    console.log("Camera access granted");
-  })
-  .catch((error) => console.error(error.name, error.message));
-```
 
 ## Troubleshooting
 
@@ -98,4 +85,4 @@ Reload the ngrok page on your phone, paste the staff token, and submit. **Develo
 | API calls return HTML or the app reports an unexpected response | Open the ngrok URL directly and accept the interstitial in the same phone browser, then reload the app.                                                                                                             |
 | Staff sign-in returns `401` or `403`                            | Use the token configured for this local Hono instance. Reloading the app clears its in-memory token.                                                                                                                |
 | Camera is unavailable or a photo is rejected                    | Verify HTTPS, check the phone's camera/site permission, and try a fresh JPEG via the picker. The current scanner allows one to five photos, up to 8 MiB each and 24 MiB combined.                                   |
-| Scan reports that AI is unavailable                             | Check the backend terminal and `OPENAI_API_KEY` in the local backend configuration. Restart the backend after changing its configuration.                                                                           |
+| Photo submission reports a processing error                     | Check the backend terminal and `OPENAI_API_KEY` in the local backend configuration. Restart the backend after changing its configuration.                                                                           |
