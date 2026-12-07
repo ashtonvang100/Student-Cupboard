@@ -1,5 +1,25 @@
 import { diagnosticResponse } from "./staff-auth-diagnostics.mjs";
 
+function withDeadline(signal, timeout) {
+  const deadline = AbortSignal.timeout(timeout);
+  if (!signal) return deadline;
+  if (typeof AbortSignal.any === "function")
+    return AbortSignal.any([signal, deadline]);
+
+  const controller = new AbortController();
+  for (const source of [signal, deadline]) {
+    if (source.aborted) {
+      controller.abort(source.reason);
+      break;
+    }
+    source.addEventListener("abort", () => controller.abort(source.reason), {
+      once: true,
+      signal: controller.signal,
+    });
+  }
+  return controller.signal;
+}
+
 export async function apiRequest(baseUrl, path, token = "", options = {}) {
   const {
     origin = globalThis.location?.origin,
@@ -9,6 +29,7 @@ export async function apiRequest(baseUrl, path, token = "", options = {}) {
     signal,
     timeout = 15000,
     idempotencyKey,
+    responseType,
     onResponse = /** @type {((response: ReturnType<typeof diagnosticResponse>) => void) | undefined} */ (
       undefined
     ),
@@ -41,12 +62,11 @@ export async function apiRequest(baseUrl, path, token = "", options = {}) {
     },
     body:
       body === undefined ? undefined : multipart ? body : JSON.stringify(body),
-    signal: signal
-      ? AbortSignal.any([signal, AbortSignal.timeout(timeout)])
-      : AbortSignal.timeout(timeout),
+    signal: withDeadline(signal, timeout),
     cache: "no-store",
     redirect: "error",
   });
+  if (response.ok && responseType === "blob") return response.blob();
   const payload = await response.json().catch(() => null);
   onResponse?.(diagnosticResponse(response.status, payload));
   if (!response.ok) {
@@ -68,7 +88,8 @@ export async function apiRequest(baseUrl, path, token = "", options = {}) {
 export async function collectPages(fetchPage, path) {
   const rows = [];
   for (let page = 1; page <= 10000; page++) {
-    const result = await fetchPage(`${path}?page=${page}&limit=100`);
+    const separator = path.includes("?") ? "&" : "?";
+    const result = await fetchPage(`${path}${separator}page=${page}&limit=100`);
     if (
       !Array.isArray(result?.data) ||
       typeof result?.pagination?.hasMore !== "boolean"

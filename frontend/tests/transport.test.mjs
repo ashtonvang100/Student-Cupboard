@@ -21,6 +21,56 @@ test("collection loading follows hasMore and preserves all pages", async () => {
   ]);
   assert.deepEqual(rows, [{ id: 1 }, { id: 2 }]);
 });
+test("capture session pagination retains the open-session filter", async () => {
+  await collectPages(async (path) => {
+    assert.equal(path, "/inventory/scan-sessions?status=open&page=1&limit=100");
+    return { data: [], pagination: { hasMore: false } };
+  }, "/inventory/scan-sessions?status=open");
+});
+test("capture requests can be canceled in browsers without AbortSignal.any", async () => {
+  const combine = AbortSignal.any;
+  const controller = new AbortController();
+  try {
+    AbortSignal.any = undefined;
+    await apiRequest("/api", "/inventory/areas", "staff-token", {
+      origin: "https://demo.example",
+      signal: controller.signal,
+      fetchImpl: async (_url, init) => {
+        assert.equal(init.signal.aborted, false);
+        controller.abort();
+        assert.equal(init.signal.aborted, true);
+        return ok({ data: [] });
+      },
+    });
+  } finally {
+    AbortSignal.any = combine;
+  }
+});
+test("photo retrieval uses staff auth and preserves original binary data", async () => {
+  const original = new Uint8Array([0xff, 0xd8, 0x00, 0xff]);
+  const photoPath = "/inventory/photo-receipts/receipt-id/photos/1";
+  const photo = await apiRequest("/api", photoPath, "staff-token", {
+    origin: "https://demo.example",
+    responseType: "blob",
+    fetchImpl: async (url, init) => {
+      assert.equal(url, "https://demo.example/api" + photoPath);
+      assert.equal(init.headers.Authorization, "Bearer staff-token");
+      return new Response(original, {
+        headers: { "Content-Type": "image/jpeg" },
+      });
+    },
+  });
+  assert.equal(photo.type, "image/jpeg");
+  assert.deepEqual(new Uint8Array(await photo.arrayBuffer()), original);
+  await assert.rejects(
+    apiRequest("/api", photoPath, "", {
+      origin: "https://demo.example",
+      responseType: "blob",
+      fetchImpl: async () => new Response(null, { status: 401 }),
+    }),
+    /Staff authentication/,
+  );
+});
 test("requests preserve /api and use staff bearer authentication", async () => {
   await apiRequest("/api", "/products?page=1&limit=100", "test-token", {
     origin: "http://localhost:5173",

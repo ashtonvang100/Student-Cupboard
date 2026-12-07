@@ -21,6 +21,7 @@ export type RequestOptions = {
   signal?: AbortSignal;
   timeout?: number;
   idempotencyKey?: string;
+  responseType?: "blob";
   onResponse?: (
     response: ReturnType<typeof diagnosticResponse> | undefined,
   ) => void;
@@ -122,6 +123,107 @@ export async function getCatalog(
   const [products, categories, inventory] = await Promise.all(loads);
   return joinCatalog(products, categories, inventory);
 }
+
+export type InventoryArea = {
+  id: string;
+  name: string;
+  archivedAt: string | null;
+};
+export type CaptureSession = {
+  id: string;
+  mode: "individual" | "full";
+  createdAt: string;
+  isOwner: boolean;
+  closedAt: string | null;
+};
+export type PhotoReceipt = {
+  id: string;
+  areaId: string;
+  sessionId: string;
+  createdAt: string;
+  photos: {
+    position: number;
+    contentType: string;
+    size: number;
+    sha256: string;
+  }[];
+};
+const sessionPath = "/inventory/scan-sessions";
+const receiptsPath = "/inventory/photo-receipts";
+
+export async function getCaptureSession(
+  id: string,
+  token: string,
+  signal?: AbortSignal,
+): Promise<CaptureSession & { areaIds: string[] }> {
+  return (
+    await request(`${sessionPath}/${encodeURIComponent(id)}`, token, signal)
+  ).data;
+}
+
+export async function startCaptureSession(
+  areaId: string,
+  key: string,
+  token: string,
+): Promise<CaptureSession> {
+  return (
+    await request(sessionPath, token, undefined, {
+      method: "POST",
+      body: { mode: "individual", areaIds: [areaId] },
+      idempotencyKey: key,
+    })
+  ).data;
+}
+
+export async function sendPhotoReceipt(
+  files: File[],
+  areaId: string,
+  sessionId: string,
+  key: string,
+  token: string,
+): Promise<PhotoReceipt> {
+  const body = new FormData();
+  body.append("areaId", areaId);
+  body.append("sessionId", sessionId);
+  files.forEach((file) => body.append("images", file));
+  const { data } = await request(receiptsPath, token, undefined, {
+    method: "POST",
+    body,
+    idempotencyKey: key,
+    timeout: 120000,
+  });
+  if (
+    !data?.id ||
+    !Array.isArray(data.photos) ||
+    data.photos.length !== files.length
+  )
+    throw new Error("Unexpected photo receipt");
+  return data;
+}
+
+export async function findPhotoReceipt(
+  id: string,
+  token: string,
+): Promise<PhotoReceipt> {
+  return (await request(`${receiptsPath}/${encodeURIComponent(id)}`, token))
+    .data;
+}
+
+export function getReceiptPhoto(
+  id: string,
+  position: number,
+  token: string,
+): Promise<Blob> {
+  return request(
+    `${receiptsPath}/${encodeURIComponent(id)}/photos/${position}`,
+    token,
+    undefined,
+    {
+      responseType: "blob",
+    },
+  );
+}
+
 export type ReviewItem = {
   id: string;
   productName: string | null;

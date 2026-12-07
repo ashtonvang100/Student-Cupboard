@@ -58,9 +58,33 @@ Run this setup on your Mac with a **local test database** and local staff creden
 
 1. Turn Wi-Fi off and confirm the phone has a cellular data connection. Open the public HTTPS frontend URL in Safari or Chrome. If ngrok shows an interstitial, choose **Visit Site** before signing in. Keep the Mac online and awake. [ngrok browser interstitial](https://ngrok.com/docs/pricing-limits/free-plan-limits#removing-the-interstitial-page)
 2. Enter your local Student Cupboard staff token on the welcome screen. For the combined local app, it is in `.local/staff-token.txt` on the Mac. Sign-in uses the configured `/api` path on the public HTTPS origin. Keep the token private.
-3. From **Profile**, open **Staff photo workflow**. Choose **Open live camera**, allow access, and capture a test shelf photo. Check the inline preview, portrait and landscape framing, and the captured thumbnail. Remove the photo and retake it. Close the camera, then open it again and navigate away while the preview is live. Check that the phone's camera indicator turns off in both cases. Repeat with camera permission denied and try **Use device camera** or **Choose shelf photos**.
-4. Enter the test storage area, add the requested shelf photos, and select **Submit photos**. The existing scan API uses the server-side `OPENAI_API_KEY` to analyze the upload and returns a scan ID. The staff screen requires only photo submission. The backend records scan metadata and analysis and does not retain the original image files.
+3. From **Profile**, open **Staff photo workflow**. Choose **Open live camera**, allow access, and capture a test shelf photo. Check the inline preview and thumbnail, then remove and retake it. Choose a registered storage area. Use the default individual session or select an open session you own and choose one of its areas.
+4. Select **Submit photos**. If the connection drops before a receipt appears, keep the same photos and selection and tap **Submit photos** again. After success, open **View saved photo 1**. To verify from another authorized staff browser, sign in and open **Find a saved photo receipt**, enter the receipt ID, and open a saved photo. No provider key is needed.
+
 5. When done, stop ngrok first with `Ctrl+C`, then stop the preview with `Ctrl+C`. Stop the local app separately if desired.
+
+## Update an existing local demo
+
+Keep the current ngrok tunnel, frontend configuration, staff tokens, and PostgreSQL database. From the repository root, apply the additive migration only after confirming the backend points to the local demo database:
+
+```sh
+DATABASE_ALLOW_REMOTE=false npm --prefix backend run db:migrate
+```
+
+Use the same working directory, environment and launch command you already use for Hono. Restart the backend if it does not watch source changes. Rebuild the frontend with `npm --prefix frontend run build`. If needed, restart Preview with its existing hostname and port, then reload the HTTPS page on the phone.
+
+If the area menu is empty, a demo coordinator can register a test area once through the existing authenticated area API. The command below reads an existing staff token without echoing it. Use the local backend on port 3000 or substitute the existing demo URL.
+
+```sh
+read -r -s STAFF_TOKEN
+printf 'header = "Authorization: Bearer %s"\n' "$STAFF_TOKEN" |
+  curl --config - -fsS http://127.0.0.1:3000/api/inventory/areas \
+    -H 'Content-Type: application/json' \
+    --data '{"name":"Supervisor demo shelf"}'
+unset STAFF_TOKEN
+```
+
+Reload the photo workflow to pick the new area. The default session option creates an individual session on the first submission.
 
 ## Troubleshooting
 
@@ -85,4 +109,4 @@ Reload the ngrok page on your phone, paste the staff token, and submit. **Develo
 | API calls return HTML or the app reports an unexpected response | Open the ngrok URL directly and accept the interstitial in the same phone browser, then reload the app.                                                                                                             |
 | Staff sign-in returns `401` or `403`                            | Use the token configured for this local Hono instance. Reloading the app clears its in-memory token.                                                                                                                |
 | Camera is unavailable or a photo is rejected                    | Verify HTTPS, check the phone's camera/site permission, and try a fresh JPEG via the picker. The current scanner allows one to five photos, up to 8 MiB each and 24 MiB combined.                                   |
-| Photo submission reports a processing error                     | Check the backend terminal and `OPENAI_API_KEY` in the local backend configuration. Restart the backend after changing its configuration.                                                                           |
+| Submit stays disabled                                           | Select a registered storage area and make sure at least one valid thumbnail is visible. If saving is in progress, wait for the receipt or an error.                                                                 |
