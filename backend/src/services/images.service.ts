@@ -4,14 +4,27 @@ import { ApiError } from "../middleware/error-handler.js";
 export const MAX_UPLOAD_BYTES = 26 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 export type ScanImage = { dataUrl: string; hash: string };
-export async function prepareImages(files: File[]): Promise<ScanImage[]> {
+export type OriginalImage = {
+  bytes: Buffer;
+  contentType: string;
+  sha256: string;
+};
+
+async function inspectImages<T>(
+  files: File[],
+  process: (
+    pipeline: ReturnType<typeof sharp>,
+    bytes: Buffer,
+    contentType: string,
+  ) => Promise<T>,
+): Promise<T[]> {
   if (files.length < 1 || files.length > 5)
     throw new ApiError(
       400,
       "INVALID_IMAGES",
       "Upload between one and five images",
     );
-  const images: ScanImage[] = [];
+  const images: T[] = [];
   let total = 0;
   for (const file of files) {
     total += file.size;
@@ -41,22 +54,7 @@ export async function prepareImages(files: File[]): Promise<ScanImage[]> {
       }[file.type];
       if (metadata.format !== expected || (metadata.pages ?? 1) !== 1)
         throw new Error("Invalid image");
-      const output = await pipeline
-        .rotate()
-        .resize({
-          width: 2400,
-          height: 2400,
-          fit: "inside",
-          withoutEnlargement: true,
-        })
-        .jpeg({ quality: 90 })
-        .toBuffer();
-      const hash = createHash("sha256").update(output).digest("hex");
-      if (!images.some((i) => i.hash === hash))
-        images.push({
-          dataUrl: `data:image/jpeg;base64,${output.toString("base64")}`,
-          hash,
-        });
+      images.push(await process(pipeline, bytes, file.type));
     } catch {
       throw new ApiError(
         400,
@@ -66,4 +64,38 @@ export async function prepareImages(files: File[]): Promise<ScanImage[]> {
     }
   }
   return images;
+}
+
+export async function prepareImages(files: File[]): Promise<ScanImage[]> {
+  const images = await inspectImages(files, async (pipeline) => {
+    const output = await pipeline
+      .rotate()
+      .resize({
+        width: 2400,
+        height: 2400,
+        fit: "inside",
+        withoutEnlargement: true,
+      })
+      .jpeg({ quality: 90 })
+      .toBuffer();
+    return {
+      dataUrl: `data:image/jpeg;base64,${output.toString("base64")}`,
+      hash: createHash("sha256").update(output).digest("hex"),
+    };
+  });
+  return [...new Map(images.map((image) => [image.hash, image])).values()];
+}
+
+export function validateOriginalImages(
+  files: File[],
+): Promise<OriginalImage[]> {
+  return inspectImages(files, async (pipeline, bytes, contentType) => {
+    // Read the pixels as well as the header to reject truncated/corrupt files.
+    await pipeline.stats();
+    return {
+      bytes,
+      contentType,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+    };
+  });
 }

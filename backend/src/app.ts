@@ -28,6 +28,11 @@ import { InventoryService } from "./services/inventory.service.js";
 import { AreasService } from "./services/areas.service.js";
 import { ScanSessionsService } from "./services/scan-session-persistence.js";
 import { ObservationsService } from "./services/observations.service.js";
+import {
+  photoReceiptRoutes,
+  photoReceiptsPath,
+} from "./routes/photo-receipts.js";
+import { PhotoReceiptsService } from "./services/photo-receipts.service.js";
 
 export function createApp(
   db: Database,
@@ -47,7 +52,8 @@ export function createApp(
     },
   });
   app.use("*", (c, next) =>
-    c.req.method === "POST" && c.req.path === "/api/inventory/scans"
+    c.req.method === "POST" &&
+    ["/api/inventory/scans", photoReceiptsPath].includes(c.req.path)
       ? next()
       : jsonLimit(c, next),
   );
@@ -93,6 +99,10 @@ export function createApp(
     );
   }
   app.route("/api/inventory/areas", areaRoutes(new AreasService(db)));
+  app.route(
+    photoReceiptsPath,
+    photoReceiptRoutes(new PhotoReceiptsService(db)),
+  );
   app.route(
     "/api/inventory/scan-sessions",
     scanSessionRoutes(new ScanSessionsService(db)),

@@ -36,6 +36,13 @@
       "when": 1795459855955,
       "tag": "0004_inventory_observations",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796670343643,
+      "tag": "0005_photo_receipts",
+      "breakpoints": true
     }
   ]
 }

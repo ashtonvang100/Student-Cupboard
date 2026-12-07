@@ -17,6 +17,7 @@ import {
   date,
   foreignKey,
   doublePrecision,
+  customType,
 } from "drizzle-orm/pg-core";
 
 export type Nutrition = {
@@ -254,6 +255,66 @@ export const inventorySessionAreas = pgTable(
       foreignColumns: [inventoryAreas.id],
     }).onDelete("restrict"),
     index("inventory_session_areas_area_session_idx").on(t.areaId, t.sessionId),
+  ],
+);
+
+export const inventoryPhotoReceipts = pgTable(
+  "inventory_photo_receipts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    actorId: varchar("actor_id", { length: 200 }).notNull(),
+    idempotencyKey: uuid("idempotency_key").notNull(),
+    sessionId: uuid("session_id").notNull(),
+    areaId: uuid("area_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("inventory_photo_receipts_actor_key_unique").on(
+      t.actorId,
+      t.idempotencyKey,
+    ),
+    foreignKey({
+      name: "inventory_photo_receipts_session_area_fk",
+      columns: [t.sessionId, t.areaId],
+      foreignColumns: [
+        inventorySessionAreas.sessionId,
+        inventorySessionAreas.areaId,
+      ],
+    }).onDelete("restrict"),
+    index("inventory_photo_receipts_session_area_idx").on(
+      t.sessionId,
+      t.areaId,
+    ),
+  ],
+);
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
+
+export const inventoryReceiptPhotos = pgTable(
+  "inventory_receipt_photos",
+  {
+    receiptId: uuid("receipt_id")
+      .notNull()
+      .references(() => inventoryPhotoReceipts.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    contentType: varchar("content_type", { length: 16 }).notNull(),
+    sha256: varchar("sha256", { length: 64 }).notNull(),
+    bytes: bytea("bytes").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.receiptId, t.position] }),
+    check(
+      "inventory_receipt_photos_position_valid",
+      sql`${t.position} BETWEEN 1 AND 5`,
+    ),
+    check(
+      "inventory_receipt_photos_media_valid",
+      sql`${t.contentType} IN ('image/jpeg', 'image/png', 'image/webp')`,
+    ),
+    check(
+      "inventory_receipt_photos_size_valid",
+      sql`octet_length(${t.bytes}) BETWEEN 1 AND 8388608`,
+    ),
   ],
 );
 
