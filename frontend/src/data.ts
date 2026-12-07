@@ -4,6 +4,7 @@ export type Product = {
   category: string;
   image: string;
   quantity: number;
+  sample?: boolean;
   updatedAt: string | null;
   inventoryId?: number;
   inventoryUpdatedAt?: string | null;
@@ -119,4 +120,5 @@ export const categoryImages: Record<string, string> = {
   Milk: images.milk,
   Snacks: images.snacks,
   Drinks: images.drinks,
+  Grains: images.oats,
 };

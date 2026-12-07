@@ -11,6 +11,54 @@ export function availability(item, now = Date.now(), staleHours = 24) {
     ? { label: "Available", current: true }
     : { label: "Not available", current: false };
 }
+
+const recipes = [
+  {
+    title: "Apple cinnamon oats",
+    steps:
+      "Cook the oats according to the package. Stir in chopped apple and add cinnamon if you have it.",
+    ingredients: [["rolled oats", "old-fashioned oats"], ["fresh apples"]],
+  },
+  {
+    title: "Black bean and rice bowl",
+    steps:
+      "Cook the rice. Drain and rinse the beans, then warm them with the diced tomatoes and spoon them over the rice.",
+    ingredients: [["brown rice"], ["black beans"], ["diced tomatoes"]],
+  },
+  {
+    title: "Banana with peanut butter",
+    steps:
+      "Slice a banana and serve with a spoonful of peanut butter for dipping.",
+    ingredients: [["bananas"], ["peanut butter"]],
+  },
+];
+
+export function mealIdeas(products, staleHours = 24, preview = false) {
+  const now = Date.now();
+  const sample = products.filter(
+    (item) => item.quantity > 0 && (item.sample || preview),
+  );
+  const confirmed = products.filter(
+    (item) =>
+      item.quantity > 0 &&
+      !item.sample &&
+      !preview &&
+      availability(item, now, staleHours).current,
+  );
+  return recipes.flatMap(({ title, steps, ingredients }) => {
+    for (const { catalog, usesSample } of [
+      { catalog: confirmed, usesSample: false },
+      { catalog: sample, usesSample: true },
+    ]) {
+      const items = ingredients.map((names) =>
+        catalog.find((item) => names.includes(item.name.trim().toLowerCase())),
+      );
+      if (items.every(Boolean))
+        return [{ title, steps, items, sample: usesSample }];
+    }
+    return [];
+  });
+}
 export function validateImages(files) {
   if (files.length < 1 || files.length > 5)
     return "Choose between 1 and 5 photos.";
@@ -48,6 +96,7 @@ export function joinCatalog(products, categories, inventory) {
       category: categoriesById.get(p.categoryId) || "Uncategorized",
       image: "/food-placeholder.svg",
       quantity: stock?.quantity ?? 0,
+      sample: p.description?.startsWith("LOCAL SAMPLE DATA") ?? false,
       updatedAt: null,
       inventoryUpdatedAt: stock?.updatedAt ?? null,
       description: p.description || "No description recorded.",

@@ -11,13 +11,12 @@ import {
   History,
   ChevronRight,
   ArrowRight,
-  ArrowUp,
   ArrowLeft,
   X,
   Leaf,
   Camera,
   LogOut,
-  MessageCircle,
+  Utensils,
   Info,
   RefreshCw,
 } from "lucide-react";
@@ -28,7 +27,7 @@ import {
   images,
   Product,
 } from "./data";
-import { availability } from "./domain.mjs";
+import { availability, mealIdeas } from "./domain.mjs";
 import {
   checkBackendHealth,
   config,
@@ -64,10 +63,11 @@ const save = (key: string, value: string[]) => {
 const nav = [
   { id: "home", label: "Home", icon: Home },
   { id: "browse", label: "Explore", icon: Compass },
-  { id: "chat", label: "FoodGenie", icon: MessageCircle },
+  { id: "chat", label: "FoodGenie", icon: Utensils },
   { id: "updates", label: "Updates", icon: Bell },
   { id: "profile", label: "Profile", icon: User },
 ] as const;
+const categoryLabel = (name: string) => name.replace(/^Demo · /, "");
 const imageFallback = (e: React.SyntheticEvent<HTMLImageElement>) => {
   e.currentTarget.onerror = null;
   e.currentTarget.src = "/food-placeholder.svg";
@@ -78,6 +78,7 @@ function App() {
     setError("");
     try {
       setProducts(await getCatalog(token));
+      setToast("Inventory refreshed");
     } catch (e) {
       setError((e as Error).message);
       throw e;
@@ -108,16 +109,6 @@ function App() {
   const [detail, setDetail] = useState<Product | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [toast, setToast] = useState("");
-  const [messages, setMessages] = useState<{ role: string; text: string }[]>([
-    {
-      role: "assistant",
-      text: isDemo
-        ? "Hi, I’m FoodGenie. 👋\nI can help you explore the sample cupboard and find a little meal inspiration. What sounds good?"
-        : "The chat interface is ready. A chatbot API is not documented in the current backend.",
-    },
-  ]);
-  const [draft, setDraft] = useState("");
-  const chatEnd = useRef<HTMLDivElement>(null);
   const [checking, setChecking] = useState(false);
   const [health, setHealth] = useState("");
   useEffect(() => {
@@ -135,9 +126,6 @@ function App() {
     if (detail) dialog.current?.showModal();
     else dialog.current?.close();
   }, [detail]);
-  useEffect(() => {
-    chatEnd.current?.scrollIntoView({ block: "nearest" });
-  }, [messages, page]);
   const signIn = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (isDemo) {
@@ -216,42 +204,35 @@ function App() {
       (filter === "all" ||
         (filter === "favorites" ? favorites : history).includes(p.id)),
   );
-  const chat = (text: string) => {
-    if (!text.trim()) return;
-    setDraft("");
-    const current = products.filter((p) => status(p).current);
-    let answer = "";
-    if (!isDemo)
-      answer =
-        "The current backend does not document a chatbot endpoint. Connect a chat service before using live meal suggestions.";
-    else if (/protein|calorie|macro|meal|breakfast|lunch|eat/i.test(text))
-      answer =
-        "Sample meal idea: oats with sliced apple. Both are available in this demo.\n\nUsing the illustrative values: ½ cup oats + 1 medium apple = 245 calories and 5.5 g protein. This may not meet your goal.\n\nThis is a fixed demo example, not a personalized AI calculation. Live suggestions must use verified backend nutrition.";
-    else
-      answer = `In the sample cupboard, you can find: ${current.map((p) => p.name.toLowerCase()).join(", ")}.\n\nThese are demo items. Live shelf availability will appear after the backend is connected.`;
-    setMessages((v) => [
-      ...v,
-      { role: "user", text: text.trim() },
-      { role: "assistant", text: answer },
-    ]);
-  };
+  const hasSampleInventory = isDemo || products.some((p) => p.sample);
+  const ideas =
+    page === "chat" ? mealIdeas(products, config.staleAfterHours, isDemo) : [];
+  const productImage = (p: Product) =>
+    p.sample ? categoryImages[categoryLabel(p.category)] || p.image : p.image;
   const card = (p: Product) => (
     <article className="card" key={p.id}>
       <button className="card-open" onClick={() => open(p)}>
         <img
           onError={imageFallback}
-          src={p.image}
-          alt={p.name}
+          src={productImage(p)}
+          alt=""
           loading="lazy"
         />
         <div className="card-content">
-          <span className="subtle">Student Cupboard · {p.category}</span>
+          <span className="subtle">
+            {p.sample || isDemo ? "Sample inventory" : "Student Cupboard"} ·{" "}
+            {categoryLabel(p.category)}
+          </span>
           <h3>{p.name}</h3>
           <div className="card-bottom">
             <span>Free</span>
-            <span className={`status ${status(p).current ? "" : "unknown"}`}>
-              {status(p).label}
-            </span>
+            {p.sample ? (
+              <span className="status unknown">{p.quantity} sample units</span>
+            ) : (
+              <span className={`status ${status(p).current ? "" : "unknown"}`}>
+                {status(p).label}
+              </span>
+            )}
           </div>
         </div>
       </button>
@@ -402,8 +383,8 @@ function App() {
                   {
                     home: "Good food starts here.",
                     browse: "Find your next favorite.",
-                    chat: "Meet your meal companion.",
-                    updates: "Your cupboard updates.",
+                    chat: "What can I make?",
+                    updates: "Cupboard updates.",
                     profile: "Make yourself at home.",
                     scan: "A fresh look at the shelves.",
                   }[page]
@@ -504,30 +485,49 @@ function App() {
                     />
                   </section>
                 )}
-              <div className="section-heading">
-                <h2>Browse by category</h2>
-                <button onClick={() => setCategory("All")}>
-                  View all
-                  <ChevronRight />
-                </button>
-              </div>
-              <div className="categories">
-                {shownCategories.map((c) => (
-                  <button
-                    className={`category ${category === c ? "selected" : ""}`}
-                    key={c}
-                    aria-pressed={category === c}
-                    onClick={() => setCategory(category === c ? "All" : c)}
-                  >
-                    <img
-                      onError={imageFallback}
-                      src={categoryImages[c] || "/food-placeholder.svg"}
-                      alt=""
-                    />
-                    {c}
-                  </button>
-                ))}
-              </div>
+              {hasSampleInventory && (
+                <div className="notice sample-notice">
+                  <Info aria-hidden="true" />
+                  <div>
+                    <strong>Sample inventory</strong>
+                    <p>
+                      Sample quantities and nutrition are for demonstration
+                      only.
+                    </p>
+                  </div>
+                </div>
+              )}
+              {shownCategories.length > 0 && (
+                <>
+                  <div className="section-heading">
+                    <h2>Browse by category</h2>
+                    <button onClick={() => setCategory("All")}>
+                      View all
+                      <ChevronRight />
+                    </button>
+                  </div>
+                  <div className="categories">
+                    {shownCategories.map((c) => (
+                      <button
+                        className={`category ${category === c ? "selected" : ""}`}
+                        key={c}
+                        aria-pressed={category === c}
+                        onClick={() => setCategory(category === c ? "All" : c)}
+                      >
+                        <img
+                          onError={imageFallback}
+                          src={
+                            categoryImages[categoryLabel(c)] ||
+                            "/food-placeholder.svg"
+                          }
+                          alt=""
+                        />
+                        {categoryLabel(c)}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
               <div className="section-heading">
                 <h2>
                   {filter === "favorites"
@@ -537,14 +537,16 @@ function App() {
                       : query
                         ? "Search results"
                         : category !== "All"
-                          ? category
+                          ? categoryLabel(category)
                           : page === "home"
                             ? "Inside the cupboard"
                             : "All pantry items"}
                 </h2>
-                <span className="subtle">
-                  {visible.length} items{isDemo ? " · sample inventory" : ""}
-                </span>
+                {!loading && !error && (
+                  <span className="subtle">
+                    {visible.length} {visible.length === 1 ? "item" : "items"}
+                  </span>
+                )}
               </div>
               {loading ? (
                 <div className="empty" role="status">
@@ -554,7 +556,7 @@ function App() {
                 <div className="error" role="alert">
                   {error}
                   <button className="text-link" onClick={() => go("profile")}>
-                    Connection settings
+                    Open profile
                     <ArrowRight />
                   </button>
                 </div>
@@ -568,7 +570,9 @@ function App() {
                       ? "Your favorites will feel right at home here. Tap the heart on an item to save it."
                       : filter === "history"
                         ? "Open an item to start your browsing history."
-                        : "No items found. Try a different search or category."}
+                        : products.length
+                          ? "No items match your search or category."
+                          : "There are no pantry items in the catalog yet."}
                   </p>
                   <button
                     className="text-link"
@@ -590,10 +594,10 @@ function App() {
                 </span>
                 <div>
                   <strong>A little inspiration for your next meal?</strong>
-                  <p>Ask FoodGenie what you can make with what’s available.</p>
+                  <p>Explore simple meal ideas from cupboard ingredients.</p>
                 </div>
                 <button className="text-link" onClick={() => go("chat")}>
-                  Let’s chat
+                  See meal ideas
                   <ArrowRight />
                 </button>
               </div>
@@ -605,99 +609,70 @@ function App() {
             </>
           )}
           {page === "chat" && (
-            <section className="chat-layout">
-              <div className="chat-header">
+            <section aria-labelledby="ideas-title">
+              <div className="panel meal-intro">
                 <span className="brand-mark">
-                  <Leaf />
+                  <Leaf aria-hidden="true" />
                 </span>
                 <div>
-                  <strong>FoodGenie</strong>
-                  <small>
-                    {isDemo
-                      ? "Your cupboard companion · demo conversation"
-                      : "Chat integration pending"}
-                  </small>
+                  <h2 id="ideas-title">FoodGenie meal ideas</h2>
+                  <p>
+                    Curated recipes matched to cupboard ingredients. Ideas
+                    marked as samples use demonstration stock.
+                  </p>
                 </div>
-                <button
-                  style={{ marginLeft: "auto" }}
-                  className="chip"
-                  onClick={() => {
-                    setMessages(messages.slice(0, 1));
-                    setToast("Conversation cleared");
-                  }}
-                >
-                  New chat
-                </button>
               </div>
-              <div className="chat-messages" role="log" aria-live="polite">
-                <p className="chat-date">
-                  {isDemo
-                    ? "SAMPLE CONVERSATION · NO AI SERVICE CONNECTED"
-                    : "STUDENT CUPBOARD"}
-                </p>
-                {messages.map((m, i) => (
-                  <div className={`bubble ${m.role}`} key={i}>
-                    {m.text}
-                  </div>
-                ))}
-                <div ref={chatEnd} />
-              </div>
-              <div className="suggestions">
-                {[
-                  "What’s available?",
-                  "A quick breakfast idea",
-                  "Can I get 50 g of protein?",
-                ].map((s) => (
-                  <button key={s} onClick={() => chat(s)}>
-                    {s}
+              {ideas.length ? (
+                <div className="meal-grid">
+                  {ideas.map((idea) => (
+                    <article className="panel meal-card" key={idea.title}>
+                      {idea.sample && (
+                        <span className="status unknown">
+                          Sample ingredients
+                        </span>
+                      )}
+                      <h3>{idea.title}</h3>
+                      <p>{idea.steps}</p>
+                      <ul aria-label="Ingredients">
+                        {idea.items.map(
+                          (item) =>
+                            item && (
+                              <li key={item.id}>
+                                <button
+                                  className="chip"
+                                  onClick={() => open(item)}
+                                >
+                                  {item.name}
+                                </button>
+                              </li>
+                            ),
+                        )}
+                      </ul>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <div className="empty">
+                  <ShoppingBasket aria-hidden="true" />
+                  <p>No meal ideas match the current cupboard selection.</p>
+                  <button className="text-link" onClick={() => go("browse")}>
+                    Explore inventory <ArrowRight />
                   </button>
-                ))}
-              </div>
-              <form
-                className="composer"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  chat(draft);
-                }}
-              >
-                <input
-                  aria-label="Message FoodGenie"
-                  placeholder="Ask about food or a meal idea…"
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  maxLength={2000}
-                />
-                <button aria-label="Send message" disabled={!draft.trim()}>
-                  <ArrowUp size={19} />
-                </button>
-              </form>
+                </div>
+              )}
             </section>
           )}
           {page === "updates" && (
-            <div className="panel">
-              <Bell />
-              <h2>You’re all caught up.</h2>
-              <p>
-                There are no live notifications to show. Availability and update
-                times appear on each item’s detail page.
-              </p>
-              <div className="notice">
-                <Info />
-                <p>
-                  {isDemo
-                    ? "This preview uses sample inventory. No live stock or restock alerts are connected."
-                    : "The backend overview does not document a notification endpoint."}
-                </p>
-              </div>
-              <button
-                className="primary"
-                style={{ marginTop: 20 }}
-                onClick={() => go("browse")}
-              >
-                Browse the cupboard
-                <ArrowRight size={16} />
+            <section className="panel updates-empty">
+              <span className="brand-mark">
+                <Bell aria-hidden="true" />
+              </span>
+              <h2>No announcements yet</h2>
+              <p>Explore pantry items and see their recorded stock.</p>
+              <button className="primary" onClick={() => go("browse")}>
+                Browse the cupboard <ArrowRight size={16} />
               </button>
-            </div>
+            </section>
           )}
           {page === "profile" && (
             <div className="panel">
@@ -708,59 +683,44 @@ function App() {
                   ? "Explore at your own pace. Your saved favorites stay on this device."
                   : "Your staff token is kept only in memory and is cleared when you leave this session."}
               </p>
-              <div className="notice">
-                <Info />
-                <p>
-                  {isDemo
-                    ? "The backend is not deployed yet. This is a fully navigable frontend preview with sample content."
-                    : "Products, categories, and inventory load from the staff-authenticated API. All pages are included in browsing and search."}
-                </p>
-              </div>
-              <label className="field">
-                Backend connection
-                <input
-                  value={config.apiBaseUrl || "Not connected · demo mode"}
-                  readOnly
-                />
-              </label>
               {!isDemo && (
                 <>
-                  <button
-                    className="secondary"
-                    disabled={loading}
-                    onClick={() => refreshCatalog().catch(() => {})}
-                  >
-                    Refresh inventory
-                  </button>
-                  <button
-                    className="secondary"
-                    disabled={checking}
-                    onClick={async () => {
-                      setChecking(true);
-                      setHealth("");
-                      try {
-                        await checkBackendHealth();
-                        setHealth("Backend health check succeeded.");
-                      } catch (e) {
-                        setHealth((e as Error).message);
-                      } finally {
-                        setChecking(false);
-                      }
-                    }}
-                  >
-                    {checking ? "Checking…" : "Check connection"}
-                  </button>
-                  <p role="status">{health}</p>
+                  <div className="profile-actions">
+                    <button
+                      className="secondary"
+                      disabled={loading}
+                      onClick={() => refreshCatalog().catch(() => {})}
+                    >
+                      {loading ? "Refreshing…" : "Refresh inventory"}
+                    </button>
+                    <button
+                      className="secondary"
+                      disabled={checking}
+                      onClick={async () => {
+                        setChecking(true);
+                        setHealth("");
+                        try {
+                          await checkBackendHealth();
+                          setHealth("Backend health check succeeded.");
+                        } catch (e) {
+                          setHealth((e as Error).message);
+                        } finally {
+                          setChecking(false);
+                        }
+                      }}
+                    >
+                      {checking ? "Checking…" : "Check connection"}
+                    </button>
+                  </div>
+                  {error && (
+                    <p className="error" role="alert">
+                      {error}
+                    </p>
+                  )}
+                  {health && <p role="status">{health}</p>}
                 </>
               )}
-              <div
-                style={{
-                  display: "flex",
-                  gap: 10,
-                  flexWrap: "wrap",
-                  marginTop: 22,
-                }}
-              >
+              <div className="profile-actions">
                 <button className="secondary" onClick={() => go("scan")}>
                   <Camera size={16} /> Staff photo workflow
                 </button>
@@ -828,8 +788,8 @@ function App() {
             <img
               onError={imageFallback}
               className="detail-img"
-              src={detail.image}
-              alt={detail.name}
+              src={productImage(detail)}
+              alt=""
             />
             <button
               className="close"
@@ -840,51 +800,65 @@ function App() {
             </button>
             <div className="detail-body">
               <span className="eyebrow">
-                {detail.category} · STUDENT CUPBOARD
+                {categoryLabel(detail.category)} ·{" "}
+                {detail.sample || isDemo
+                  ? "Sample inventory"
+                  : "Student Cupboard"}
               </span>
               <h2 id="detail-title">{detail.name}</h2>
-              <span
-                className={`status ${status(detail).current ? "" : "unknown"}`}
-              >
-                {status(detail).label}
-              </span>
-              {!isDemo && (
-                <p className="subtle">
-                  Recorded stock: {detail.quantity} · Shelf observation not
-                  provided by the catalog API.
-                  {detail.inventoryUpdatedAt &&
-                    ` Inventory record updated: ${new Date(detail.inventoryUpdatedAt).toLocaleString()}`}
+              {detail.sample ? (
+                <span className="status unknown">
+                  Sample quantity · {detail.quantity} units
+                </span>
+              ) : (
+                <>
+                  <span
+                    className={`status ${status(detail).current ? "" : "unknown"}`}
+                  >
+                    {status(detail).label}
+                  </span>
+                  {!isDemo && (
+                    <p className="subtle">
+                      Recorded stock: {detail.quantity}
+                      {detail.inventoryUpdatedAt &&
+                        ` · Record updated ${new Date(detail.inventoryUpdatedAt).toLocaleString()}`}
+                    </p>
+                  )}
+                  <p className="subtle">
+                    {detail.updatedAt
+                      ? `Last shelf update: ${new Date(detail.updatedAt).toLocaleString()}`
+                      : "No shelf update recorded"}
+                  </p>
+                </>
+              )}
+              {!detail.sample && (
+                <p style={{ fontSize: 13, lineHeight: 1.7, color: "#747c6d" }}>
+                  {detail.description}
                 </p>
               )}
-              <p className="subtle">
-                {detail.updatedAt
-                  ? `Last update: ${new Date(detail.updatedAt).toLocaleString()}`
-                  : "No shelf update recorded"}
-              </p>
-              <p style={{ fontSize: 13, lineHeight: 1.7, color: "#747c6d" }}>
-                {detail.description}
-              </p>
               <h3 style={{ fontSize: 14, marginTop: 24 }}>Nutrition facts</h3>
-              <p className="subtle">
-                Per {detail.serving}
-                {isDemo ? " · illustrative values" : ""}
-              </p>
               {detail.nutrition ? (
-                <div className="nutrition">
-                  {[
-                    ["Calories", nutrient(detail.nutrition.calories)],
-                    ["Protein", nutrient(detail.nutrition.protein, "g")],
-                    ["Carbs", nutrient(detail.nutrition.carbs, "g")],
-                    ["Fat", nutrient(detail.nutrition.fat, "g")],
-                  ].map(([k, v]) => (
-                    <div key={k}>
-                      <strong>{v}</strong>
-                      <small>{k}</small>
-                    </div>
-                  ))}
-                </div>
+                <>
+                  <p className="subtle">
+                    Per {detail.serving}
+                    {isDemo || detail.sample ? " · illustrative values" : ""}
+                  </p>
+                  <div className="nutrition">
+                    {[
+                      ["Calories", nutrient(detail.nutrition.calories)],
+                      ["Protein", nutrient(detail.nutrition.protein, "g")],
+                      ["Carbs", nutrient(detail.nutrition.carbs, "g")],
+                      ["Fat", nutrient(detail.nutrition.fat, "g")],
+                    ].map(([k, v]) => (
+                      <div key={k}>
+                        <strong>{v}</strong>
+                        <small>{k}</small>
+                      </div>
+                    ))}
+                  </div>
+                </>
               ) : (
-                <p className="notice">
+                <p className="subtle">
                   Nutrition information has not been recorded.
                 </p>
               )}
@@ -899,8 +873,8 @@ function App() {
                   : "Save to favorites"}
               </button>
               <p className="subtle" style={{ lineHeight: 1.6 }}>
-                {isDemo
-                  ? "Sample information for preview purposes."
+                {isDemo || detail.sample
+                  ? "Sample data for demonstration only."
                   : "Availability can change before your visit. Check packaging for current nutrition and allergens."}
               </p>
             </div>

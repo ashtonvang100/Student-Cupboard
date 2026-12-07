@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { availability, validateImages, canApprove } from "../src/domain.mjs";
+import {
+  availability,
+  validateImages,
+  canApprove,
+  joinCatalog,
+  mealIdeas,
+} from "../src/domain.mjs";
 const now = Date.parse("2026-11-17T12:00:00Z");
 test("availability never presents missing, stale, unclear, or future observations as current", () => {
   for (const item of [
@@ -47,7 +53,6 @@ test("all detections require review and whole nonnegative counts before approval
     true,
   );
 });
-import { joinCatalog } from "../src/domain.mjs";
 test("catalog joins on productId, keeps missing nutrition unknown, and never mistakes inventory edit for shelf freshness", () => {
   const rows = joinCatalog(
     [{ id: 10, name: "Rice", categoryId: 2, nutrition: { proteinGrams: 3 } }],
@@ -68,4 +73,43 @@ test("catalog joins on productId, keeps missing nutrition unknown, and never mis
   assert.equal(rows[0].nutrition.calories, null);
   assert.equal(rows[0].updatedAt, null);
   assert.equal(availability(rows[0], now, 24).label, "Needs update");
+  assert.equal(rows[0].sample, false);
+});
+
+test("sample inventory stays distinguishable and never becomes a live shelf observation", () => {
+  const [apple] = joinCatalog(
+    [
+      {
+        id: 1,
+        name: "Fresh apples",
+        categoryId: 3,
+        description: "LOCAL SAMPLE DATA — demo",
+      },
+    ],
+    [{ id: 3, name: "Demo · Fruit" }],
+    [{ productId: 1, quantity: 18, updatedAt: new Date().toISOString() }],
+  );
+  assert.equal(apple.sample, true);
+  assert.equal(apple.quantity, 18);
+  assert.equal(availability(apple).label, "Needs update");
+});
+
+test("meal ideas require stocked ingredients and distinguish sample and confirmed stock", () => {
+  const apple = { name: "Fresh apples", quantity: 18, sample: true };
+  const oats = { name: "Rolled oats", quantity: 10, sample: true };
+  assert.deepEqual(mealIdeas([apple]), []);
+  assert.deepEqual(mealIdeas([apple, { ...oats, quantity: 0 }]), []);
+  const [sample] = mealIdeas([apple, oats]);
+  assert.equal(sample.title, "Apple cinnamon oats");
+  assert.equal(sample.sample, true);
+  assert.deepEqual(sample.items, [oats, apple]);
+
+  const live = [apple, oats].map((item) => ({
+    ...item,
+    sample: false,
+    updatedAt: new Date().toISOString(),
+  }));
+  assert.equal(mealIdeas(live)[0].sample, false);
+  assert.deepEqual(mealIdeas([apple, live[1]]), []);
+  assert.deepEqual(mealIdeas([live[0], { ...live[1], updatedAt: null }]), []);
 });

@@ -41,26 +41,26 @@ Never put database credentials, an OpenAI key, or staff tokens into `config.js`.
 - Responsive home, category browsing, search, item details and nutrition.
 - Favorites and recent viewing history stored on this device.
 - Distinct available, unavailable, and needs-update labels.
-- FoodGenie chat interface with explicitly labeled, fixed sample responses.
-- Staff photo selection, file-limit validation, live scan review, history and approval gating.
+- FoodGenie’s curated meal ideas match stocked catalog ingredients and label suggestions based on demo stock.
+- Staff camera capture, file validation, and durable photo receipts.
 - Backend health check and staff-authenticated catalog integration.
-- Tests for stale observations, upload limits, mandatory review, and correct resource joins.
+- Tests for stale observations, upload limits, catalog mapping, and meal matching.
 
 ## Deliberate integration boundaries
 
-- **Chat:** The supplied backend contract has no chatbot endpoint. Demo responses are fixed examples, not AI or personalized nutritional advice.
-- **Scanning:** Live uploads, paginated history, review, approval and rejection match `backend/docs/INVENTORY_SCANNING.md` in the linked repository. Uploads send repeated `images` fields, one `area`, and a UUID `Idempotency-Key`; a 120-second client timeout accommodates analysis. Lost uploads retain the same key for an explicit same-upload retry. Unknown write outcomes block further edits until refresh. Review supports existing/new product selection, category, integer counts, units, first-area baselines, expiration dates, and exclusions. Approval is explicit and refreshes catalog data. No automatic write retries are used.
+- **FoodGenie:** Curated recipes match either sample quantities or recently confirmed shelf stock. There is no chatbot or personalized nutrition calculation.
+- **Staff photos:** Staff select a registered area, capture photos, and receive a receipt when the upload is saved. See [Photo receipts](../backend/docs/PHOTO_RECEIPTS.md) for the API contract.
 - **Freshness:** `inventory.updatedAt` can represent a metadata change, not a shelf photograph. Live catalog items therefore show “Needs update” until a trusted shelf-observation timestamp is supplied. Recorded quantity and inventory edit time are shown separately. Demo observations use a provisional 24-hour threshold; confirm the actual freshness policy with staff.
 - **Images:** The product contract has no photo URL. Live items use a neutral “Photo not available” graphic rather than unrelated food photos. Demo photos are representative Unsplash images and require internet access, with a local fallback.
 - **Nutrition provenance:** Only the product's `nutrition` is used. Unverified `aiNutrition` suggestions are not promoted to verified values. A dash means a nutrient was not recorded.
-- **Notifications:** Empty state only; there is no notification endpoint.
+- **Updates:** An announcements empty state links to Explore. There is no notification endpoint.
 - **PWA:** This delivery is a responsive web frontend. Offline inventory, push notifications, and installability are not enabled; offline behavior must not misrepresent stock freshness.
 
 ## Structure
 
-- `src/main.tsx`: screens, staff sign-in, and read-only connection information in Profile.
+- `src/main.tsx`: screens, staff sign-in, and Profile actions.
 - `src/api.ts` and `src/transport.mjs`: staff authentication, API errors, pagination, resource loading and scan calls.
-- `src/LiveScan.tsx`: live scan workflow.
+- `src/StaffPhotos.tsx`: staff photo workflow and receipt lookup.
 - `src/domain.mjs`: resource mapping, freshness, upload/review validation.
 - `src/data.ts`: demo data and frontend types.
 - `public/styles.css`: responsive design.
@@ -70,7 +70,7 @@ Never put database credentials, an OpenAI key, or staff tokens into `config.js`.
 
 ## Verification
 
-Production build and TypeScript validation passed. All 10 domain and mocked-transport tests passed. Browser checks cover mobile search, nutrition details, saved favorites, and sample chat. Live backend requests cannot be verified until the backend is available.
+Run `npm test` for domain and transport tests, and `npm run build` for TypeScript validation and the production build. See the [phone guide](../docs/PHONE_TESTING.md) to verify the live stack.
 
 ## Backend source inspected
 
